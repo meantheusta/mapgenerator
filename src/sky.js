@@ -36,8 +36,8 @@ export function sky() {
     i % 4,
   ])
   let last = ''
-  return function drawSky(w, h, horizon, angle, time, scenic) {
-    const key = [w, h, Math.round(horizon), angle, time, scenic].join()
+  return function drawSky(w, h, horizon, angle, time, scenic, meadow = false) {
+    const key = [w, h, Math.round(horizon), angle, time, scenic, meadow].join()
     if (key === last) return
     last = key
     const u = h / 820,
@@ -47,12 +47,18 @@ export function sky() {
     el.height = h
     const c = el.getContext('2d')
     if (!scenic) {
-      const plain = c.createLinearGradient(0, 0, 0, h)
-      const [top, bottom] = [
-        ['#c6d3cb', '#e3e5d7'],
-        ['#c8bbc2', '#e1d0bb'],
-        ['#182638', '#415062'],
-      ][time]
+      const plain = c.createLinearGradient(0, 0, 0, meadow ? Math.max(y + 65 * u, 140 * u) : h)
+      const [top, bottom] = meadow
+        ? [
+            ['#91bdf0', '#d2e7ec'],
+            ['#9689bf', '#ffd29e'],
+            ['#0c1932', '#334765'],
+          ][time]
+        : [
+            ['#c6d3cb', '#e3e5d7'],
+            ['#c8bbc2', '#e1d0bb'],
+            ['#182638', '#415062'],
+          ][time]
       plain.addColorStop(0, top)
       plain.addColorStop(1, bottom)
       c.fillStyle = plain

@@ -1,6 +1,6 @@
 import { lookup } from './pack-layout.js'
 import { surfaces, modelPixels, packIndex } from './surfaces.js'
-import { groundTexture, meadow } from './meadow.js'
+import { grassPixels, groundTexture, meadow, paintLawn } from './meadow.js'
 import { sky, weather } from './sky.js'
 import { woodland, paving } from './landscape.js'
 import * as T from 'three'
@@ -119,6 +119,8 @@ export function view(canvas) {
   let setField,
     trees,
     road,
+    lawnPixels,
+    softRoad,
     scenic = false,
     time = 0
   const atmosphere = { value: 0 }
@@ -135,7 +137,7 @@ export function view(canvas) {
     grid.visible = !land && camera === plan && !document.body.classList.contains('tilted')
     showHouses = visible
     if (renderer) {
-      scene.background = land || !scenic ? null : cache.texture
+      scene.background = land ? null : cache.texture
       road.visible = !land
       backdrop = ''
     }
@@ -177,13 +179,12 @@ export function view(canvas) {
     setField = meadow(scene, renderer)
     field.fog = scene.fog
     for (const child of [...scene.children]) if (child.renderOrder < 0) field.add(child)
-    trees = woodland(field)
     road = new T.Mesh(
       new T.BufferGeometry(),
       new T.MeshBasicMaterial({ vertexColors: true, map: surfaces() }),
     )
     scene.add(road)
-    scene.background = scenic ? cache.texture : null
+    scene.background = cache.texture
   }
   function renderScene() {
     // The grass, flowers and distant haze only change when the camera moves.
@@ -200,6 +201,8 @@ export function view(canvas) {
       zoom,
       cx,
       cy,
+      panX,
+      panY,
       angle,
       pitch,
       aim,
@@ -208,7 +211,7 @@ export function view(canvas) {
       canvas.width,
       canvas.height,
     ].join()
-    if (!land && scenic && backdrop !== key) {
+    if (!land && backdrop !== key) {
       backdrop = key
       setField(time, scale * zoom, pose ? 0 : camera === plan ? Math.PI / 2 : pitch)
       cache.setSize(canvas.width, canvas.height)
@@ -292,7 +295,7 @@ export function view(canvas) {
     if (renderer) {
       setField(mode, scale * zoom, pitch)
       scene.fog.color.setStyle(weather[mode].mist).convertLinearToSRGB()
-      trees.material.color.setRGB(
+      trees?.material.color.setRGB(
         ...[
           [1, 1, 1],
           [1.12, 0.77, 0.71],
@@ -313,17 +316,18 @@ export function view(canvas) {
   }
   function scenery(on) {
     scenic = on
-    if (renderer) {
-      trees.visible = on
-      scene.background = !land && on ? cache.texture : null
+    if (renderer && on && !trees) {
+      trees = woodland(field)
+      lighting(time, false)
     }
+    if (trees) trees.visible = on
     backdrop = ''
     draw()
   }
   let mesh,
-    zoom = 1,
+    zoom = 0.86,
     angle = 0.255,
-    pitch = 0.17,
+    pitch = 0.335,
     panX = 0,
     panY = 0,
     w,
@@ -331,7 +335,7 @@ export function view(canvas) {
     cx,
     cy,
     scale
-  let aim = 20,
+  let aim = 26,
     centerX = 0,
     centerZ = -6,
     backup,
@@ -417,7 +421,7 @@ export function view(canvas) {
       eye.updateMatrixWorld()
       scene.fog.near = 52
       scene.fog.far = 240
-      drawSky(w, h, h * (0.54 + pose.pitch * 0.6), -pose.yaw, time, scenic)
+      drawSky(w, h, h * (0.54 + pose.pitch * 0.6), -pose.yaw, time, scenic, !land)
       if (mesh) renderScene()
       return
     }
@@ -444,15 +448,16 @@ export function view(canvas) {
       camera.lookAt(centerX, aim, centerZ)
     }
     const overview = camera === plan ? 1 : T.MathUtils.smoothstep(pitch, 0.28, 0.98)
+    const fogNear = distance + 16 + overview * Math.max(64, distance * 0.23)
     if (scene.fog) {
-      scene.fog.near = distance + 16 + overview * Math.max(64, distance * 0.23)
+      scene.fog.near = fogNear
       scene.fog.far = scene.fog.near + (land ? Math.max(260, land.t.w * 3, land.t.d * 3) : 158)
     }
     camera.updateMatrixWorld()
     const fadeRange = 121 + overview * Math.max(64, distance * 0.23)
     const horizon =
       cy + panY + ((aim - fadeRange * Math.sin(pitch)) * h) / (0.65 * (distance + fadeRange) * cp)
-    drawSky(w, h, camera === plan ? 0 : horizon, angle, time, scenic)
+    drawSky(w, h, camera === plan ? 0 : horizon, angle, time, scenic, !land)
     if (renderer && (mesh || land)) renderScene()
     else if (mesh || land)
       raster(
@@ -460,11 +465,13 @@ export function view(canvas) {
         camera,
         [
           ...Array.from(slopes.values(), (o) => o.geometry),
+          ...(!land && softRoad ? [softRoad] : []),
           ...(mesh?.visible ? [mesh.geometry] : []),
           ...(marker?.visible ? [marker.geometry] : []),
         ],
         time,
         !beforeCut,
+        land ? null : { pixels: (lawnPixels ??= grassPixels()), fogNear },
       )
     canvas.dispatchEvent(new Event('draw'))
   }
@@ -667,11 +674,15 @@ export function view(canvas) {
       scene.remove(mesh)
       mesh.geometry.dispose()
     }
-    if (renderer) {
-      if (!sequence) lampGlows(world)
-      if (!land) {
+    if (renderer && !sequence) lampGlows(world)
+    if (!land) {
+      const paths = paving(state.lots, world.entrances, state.districts, renderer ? 8 : gridWidth.value)
+      if (renderer) {
         road.geometry.dispose()
-        road.geometry = paving(state.lots, world.entrances, state.districts)
+        road.geometry = paths
+      } else {
+        paths.setIndex(Array.from({ length: paths.attributes.position.count }, (_, i) => i))
+        softRoad = paths
       }
     }
     const g = buffer(geo)
@@ -896,19 +907,23 @@ export function view(canvas) {
       gridWidth.value = packIndex() ? 16 : 8
       replace(material, surfaces(true))
       if (renderer) {
-        field.remove(trees)
-        trees.geometry.dispose()
-        trees.material.map.dispose()
-        trees.material.dispose()
+        if (trees) {
+          field.remove(trees)
+          trees.geometry.dispose()
+          trees.material.map.dispose()
+          trees.material.dispose()
+          trees = null
+        }
         field.traverse((node) => {
           if (node.material?.map)
             replace(node.material, node.name === 'lawn' ? groundTexture() : surfaces())
         })
-        trees = woodland(field)
+        if (scenic) trees = woodland(field)
         replace(road.material, surfaces())
         lighting(time, false)
         backdrop = ''
       }
+      lawnPixels = null
       pixels = null
     },
     walk(player) {
@@ -971,9 +986,9 @@ export function view(canvas) {
   }
 }
 
-// Orthographic software rendering for browsers where hardware acceleration is off.
+// Software rendering for browsers where hardware acceleration is off.
 let pixels
-export function raster(ctx, camera, g, time, outside = true) {
+export function raster(ctx, camera, g, time, outside = true, lawn = null) {
   const pane = outside ? lookup(packIndex(), 7) : null
   pixels ??= modelPixels()
   const columns = packIndex() ? 16 : 8,
@@ -981,6 +996,7 @@ export function raster(ctx, camera, g, time, outside = true) {
   const w = ctx.canvas.width,
     h = ctx.canvas.height,
     buf = ctx.createImageData(w, h)
+  if (lawn) paintLawn(buf, camera, time, lawn.pixels, lawn.fogNear)
   const depth = new Float32Array(w * h).fill(Infinity)
   for (const geometry of Array.isArray(g) ? g : [g]) {
     const p = geometry.attributes.position.array,

@@ -210,7 +210,7 @@ function connectDoors(lots, doors, inside) {
   }
   return { gates, links, angledGates, approaches }
 }
-export function paving(buildings, doors, districts) {
+export function paving(buildings, doors, districts, columns = 8) {
   const lots = groundPlan(buildings)
   // The flat field uses decorative paths on the room grid. Route and
   // clip each group independently, including the rough edges of the path.
@@ -256,8 +256,8 @@ export function paving(buildings, doors, districts) {
         ]) {
           const t = 30
           uv.push(
-            ((t % 8) + 0.01 + ((i & 7) + u) * 0.1225) / 8,
-            1 - ((t >> 3) + 0.01 + ((j & 7) + v) * 0.1225) / 8,
+            ((t % columns) + 0.01 + ((i & 7) + u) * 0.1225) / columns,
+            1 - (Math.floor(t / columns) + 0.01 + ((j & 7) + v) * 0.1225) / columns,
           )
           pos.push(i + u, 0.035, j + v)
           col.push(c[0] * s, c[1] * s, c[2] * s)

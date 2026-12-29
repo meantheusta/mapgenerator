@@ -1,55 +1,109 @@
 import * as T from 'three'
 import { random } from './world.js'
 import { makeTiles, surfaces, packIndex } from './surfaces.js'
-export function groundTexture() {
+const blocks = 32
+const side = blocks * 16
+const light = [
+  [1, 1, 1],
+  [1.09, 0.77, 0.61],
+  [0.255, 0.32, 0.475],
+]
+
+// One block spans two editor units, with sixteen distinct texels per edge.
+// Wrap the broad patches on the same boundary as the repeating texture.
+export function grassPixels() {
   const imported = !!(packIndex()?.grass_block_top || packIndex()?.moss_block)
   const tiles = makeTiles(),
-    r = random(417)
-  const side = 256,
-    can = document.createElement('canvas')
-  can.width = can.height = side
-  const ctx = can.getContext('2d'),
-    im = ctx.createImageData(side, side)
-  for (let bx = 0; bx < 16; bx++)
-    for (let bz = 0; bz < 16; bz++) {
-      const shift = imported ? 0 : (r() * 16) | 0,
-        turn = !imported && r() > 0.5
-      const warm = Math.sin(((bx - bz) * Math.PI) / 8) * 0.04 + Math.sin((bz * Math.PI) / 4) * 0.03,
-        light = 0.957 + r() * 0.08
-      for (let x = 0; x < 16; x++)
-        for (let z = 0; z < 16; z++) {
+    r = random(417),
+    data = new Uint8ClampedArray(side * side * 4)
+  for (let bx = 0; bx < blocks; bx++)
+    for (let bz = 0; bz < blocks; bz++) {
+      const shift = (r() * 16) | 0,
+        turn = r() > 0.5
+      const u = (2 * Math.PI * bx) / blocks,
+        v = (2 * Math.PI * bz) / blocks
+      const patch =
+        0.44 * Math.sin(u + 2 * v) + 0.32 * Math.cos(3 * u - v) + 0.24 * Math.sin(4 * v - 5 * u)
+      const tone = 0.94 + r() * 0.1 + patch * 0.094
+      for (let z = 0; z < 16; z++) {
+        const row = 4 * ((bz * 16 + z) * side + bx * 16)
+        if (imported) {
+          const start = (48 + z) * 128 * 4
+          data.set(tiles.subarray(start, start + 64), row)
+          continue
+        }
+        for (let x = 0; x < 16; x++) {
           const source =
             4 * ((48 + (((turn ? x : z) + shift) % 16)) * 128 + (((turn ? z : x) + shift) % 16))
-          const q = ((bz * 16 + z) * side + bx * 16 + x) * 4
-          if (imported) {
-            im.data.set(tiles.subarray(source, source + 4), q)
-            continue
-          }
-          im.data[q] = tiles[source] * light * (0.924 + warm)
-          im.data[q + 1] = tiles[source + 1] * light * 0.947
-          im.data[q + 2] = tiles[source + 2] * light * 0.973
-          im.data[q + 3] = 255
+          const i = row + 4 * x
+          data[i] = tiles[source] * tone * (0.945 + patch * 0.075)
+          data[i + 1] = tiles[source + 1] * tone
+          data[i + 2] = tiles[source + 2] * tone * (0.95 - patch * 0.08)
+          data[i + 3] = 255
         }
+      }
     }
-  // Clusters of pale blades span more than one texel. Keep a little
-  // detail in plan view even when the crossed grass cards are edge-on.
+  // Broken highlights and small dark tufts are still visible from overhead.
   if (!imported)
-    for (let i = 0; i < 560; i++) {
+    for (let i = 0; i < blocks * blocks * 4; i++) {
       const x = (r() * side) | 0,
         y = (r() * side) | 0
-      const band = i % 6 === 0 ? 36 : i % 3 === 0 ? -14 : 15
+      const band = i % 5 === 0 ? 32 : i % 3 === 0 ? -19 : 14
       for (let u = 0; u < (i % 3 ? 2 : 3); u++)
-        for (let v = 0; v < (i % 4 ? 3 : 5); v++) {
-          const index = 4 * (((x + u) & 255) + side * ((y + v) & 255))
-          im.data[index] += band * 1.14
-          im.data[index + 1] += band
-          im.data[index + 2] += band * 0.68
+        for (let v = 0; v < (i % 4 ? 2 : 4) - (u & 1); v++) {
+          const index = 4 * (((x + u) % side) + side * ((y + v) % side))
+          data[index] += band * 1.14
+          data[index + 1] += band
+          data[index + 2] += band * 0.68
         }
     }
-  ctx.putImageData(im, 0, 0)
+  return data
+}
+// In the canvas renderer each scanline of the ground lies at one depth.
+// Sample the very same block texture as WebGL, without building a huge mesh.
+export function paintLawn(image, camera, mode, pixels, fogNear) {
+  const { width, height, data } = image
+  const p = new T.Vector3(),
+    q = new T.Vector3(),
+    local = new T.Vector3()
+  const eye = camera.position
+  const tint = packIndex()?.grass_block_top ? 0.865 : 1
+  const [red, green, blue] = light[mode].map((c) => c * tint)
+  for (let y = 0; y < height; y++) {
+    const row = 1 - (2 * (y + 0.5)) / height
+    p.set(-1, row, 0).unproject(camera)
+    q.set(1, row, 0).unproject(camera)
+    let alpha = 255
+    if (camera.isPerspectiveCamera) {
+      if (p.y >= eye.y) continue
+      const t = (eye.y + 0.09) / (eye.y - p.y)
+      p.sub(eye).multiplyScalar(t).add(eye)
+      q.sub(eye).multiplyScalar(t).add(eye)
+      const depth = -local.copy(p).applyMatrix4(camera.matrixWorldInverse).z
+      alpha *= 1 - T.MathUtils.smoothstep(depth, fogNear + 78, fogNear + 158)
+      if (alpha <= 0) continue
+    }
+    const dx = ((q.x - p.x) * 8) / width,
+      dz = ((q.z - p.z) * 8) / width
+    let u = p.x * 8 + dx / 2,
+      v = p.z * 8 + dz / 2
+    for (let x = 0, dest = y * width * 4; x < width; x++, dest += 4, u += dx, v += dz) {
+      const src = 4 * ((Math.floor(u) & (side - 1)) + (Math.floor(v) & (side - 1)) * side)
+      data[dest] = pixels[src] * red
+      data[dest + 1] = pixels[src + 1] * green
+      data[dest + 2] = pixels[src + 2] * blue
+      data[dest + 3] = alpha
+    }
+  }
+}
+
+export function groundTexture() {
+  const can = document.createElement('canvas')
+  can.width = can.height = side
+  can.getContext('2d').putImageData(new ImageData(grassPixels(), side, side), 0, 0)
   const map = new T.CanvasTexture(can)
   map.wrapS = map.wrapT = T.RepeatWrapping
-  map.repeat.set(64, 64)
+  map.repeat.set(1024 / blocks, 1024 / blocks)
   map.magFilter = T.NearestFilter
   map.minFilter = T.NearestMipmapLinearFilter
   return map
@@ -91,12 +145,13 @@ export function meadow(scene, renderer) {
             Math.cos(b * 0.33 - a * 0.09) +
             0.8 * Math.sin(a * 0.53 + b * 0.47)) /
           2.8,
-        density = 0.48 + patch * 0.54
+        density = 0.44 + patch * 0.53
       if (r() > density) continue
       const flowerPatch = Math.sin(x * 0.17 + z * 0.13) + Math.sin(z * 0.28 - x * 0.11)
-      const type = flowerPatch > 1.1 && r() < 0.17 ? (Math.sin(x * 0.111 + z * 0.19) > 0 ? 28 : 29) : 26
-      const size = type === 26 ? 0.83 + r() * 0.29 : 1.14
-      const tone = 0.968 + r() * 0.08 + patch * 0.043
+      const bloom = Math.sin(x * 0.111 + z * 0.19)
+      const type = flowerPatch > 1 && r() < 0.14 ? (bloom < -0.83 ? 27 : bloom < 0 ? 29 : 28) : 26
+      const size = type === 26 ? 0.72 + r() * 0.44 : 0.97 + r() * 0.12
+      const tone = 0.93 + r() * 0.12 + patch * 0.065
       const angle = r() * Math.PI * 0.5
       const cos = Math.cos(angle),
         sin = Math.sin(angle)
@@ -115,7 +170,8 @@ export function meadow(scene, renderer) {
             z + size * f * (sin + d * cos),
           )
           uv.push(((type % 8) + (f > 0 ? 0.99 : 0.01)) / 8, (4 + (t ? 0.99 : 0.01)) / 8)
-          if (type === 26) colors.push(tone, tone, tone * 1.04)
+          const shade = tone * (t ? 1.09 : 0.8)
+          if (type === 26) colors.push(shade * 0.99, shade, shade * 1.1)
           else colors.push(tone, tone, tone)
         }
     }
@@ -137,7 +193,10 @@ export function meadow(scene, renderer) {
     fade(shader)
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <alphatest_fragment>',
-      'if(sampledDiffuseColor.a < .46) discard;',
+      `if(sampledDiffuseColor.a < .38) discard;
+       // The atlas has black transparent texels at the edges of the blades.
+       // Compensate for coverage loss when sampling the coarser mip levels.
+       diffuseColor.rgb *= mix(1., 1. / sampledDiffuseColor.a, .75);`,
     )
   }
   blades.forceSinglePass = true
@@ -167,17 +226,11 @@ export function meadow(scene, renderer) {
     // Fade toward the plan rather than projecting grass into dark crosses.
     tufts.scale.y = 1 + 0.38 * T.MathUtils.smoothstep(pitch, 0.45, 1.18)
     blades.opacity = 1 - 0.988 * T.MathUtils.smoothstep(pitch, 0.59, 1.32)
-    tint.value.set(
-      ...[
-        [1, 1, 1],
-        [1.09, 0.77, 0.61],
-        [0.255, 0.32, 0.475],
-      ][mode],
-    )
+    tint.value.set(...light[mode])
     // Biome masks are already lit by their green multiplier. Avoid a glowing
     // foreground, especially on the steep camera used to join roof sections.
     if (packIndex()?.grass_block_top) tint.value.multiplyScalar(0.865)
-    shadow.material.opacity = [0.515, 0.42, 0.34][mode]
+    shadow.material.opacity = [0.43, 0.4, 0.34][mode]
     sun.position.set(
       ...[
         [-119, 216, 82],
