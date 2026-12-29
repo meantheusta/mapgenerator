@@ -149,7 +149,8 @@ export function view(canvas) {
     }
     for (const [key, raw] of chunks) {
       if (slopes.has(key)) continue
-      const object = new T.Mesh(buffer(raw), material)
+      const object = new T.Mesh(buffer(raw), renderer ? road.material : material)
+      object.geometry.userData.terrain = true
       object.userData.raw = raw
       slopes.set(key, object)
       scene.add(object)
@@ -181,7 +182,7 @@ export function view(canvas) {
     for (const child of [...scene.children]) if (child.renderOrder < 0) field.add(child)
     road = new T.Mesh(
       new T.BufferGeometry(),
-      new T.MeshBasicMaterial({ vertexColors: true, map: surfaces() }),
+      new T.MeshBasicMaterial({ vertexColors: true, map: surfaces(true, true), alphaTest: 0.39 }),
     )
     scene.add(road)
     scene.background = cache.texture
@@ -284,6 +285,14 @@ export function view(canvas) {
     #include <opaque_fragment>`,
         )
   }
+  if (road) {
+    // Clamp mipmaps to a single face on both terrain and flat paths, too.
+    // The terrain atlas reserves its last row even without a resource pack.
+    road.material.onBeforeCompile = (shader) => {
+      material.onBeforeCompile(shader)
+      shader.uniforms.cells = { value: 16 }
+    }
+  }
   function lighting(mode, redraw = true) {
     time = mode
     shine.opacity = (pose ? [0.04, 0.11, 0.18] : [0.14, 0.71, 1])[mode]
@@ -300,13 +309,6 @@ export function view(canvas) {
           [1, 1, 1],
           [1.12, 0.77, 0.71],
           [0.31, 0.45, 0.68],
-        ][mode],
-      )
-      road.material.color.setRGB(
-        ...[
-          [1, 1, 1],
-          [1.17, 0.82, 0.64],
-          [0.38, 0.49, 0.72],
         ][mode],
       )
       renderer.shadowMap.needsUpdate = true
@@ -676,7 +678,7 @@ export function view(canvas) {
     }
     if (renderer && !sequence) lampGlows(world)
     if (!land) {
-      const paths = paving(state.lots, world.entrances, state.districts, renderer ? 8 : gridWidth.value)
+      const paths = paving(state.lots, world.entrances, state.districts, state.pavement)
       if (renderer) {
         road.geometry.dispose()
         road.geometry = paths
@@ -892,6 +894,15 @@ export function view(canvas) {
   }
   return {
     landscape,
+    roadAt(x, y) {
+      const cells = (renderer ? road.geometry : softRoad)?.userData.cells
+      if (land || !cells?.size) return
+      const { p, dir } = ray(x, y)
+      if (dir.y >= 0) return
+      p.addScaledVector(dir, -p.y / dir.y)
+      if (p.x < 0 || p.z < 0 || p.x >= N || p.z >= N) return
+      return cells.get(Math.floor(p.x / 2) + Math.floor(p.z / 2) * (N / 2))
+    },
     districtCamera,
     seeLand,
     shiftSite(dx, dz) {
@@ -919,12 +930,12 @@ export function view(canvas) {
             replace(node.material, node.name === 'lawn' ? groundTexture() : surfaces())
         })
         if (scenic) trees = woodland(field)
-        replace(road.material, surfaces())
+        replace(road.material, surfaces(true, true))
         lighting(time, false)
         backdrop = ''
       }
       lawnPixels = null
-      pixels = null
+      modelAtlas = landAtlas = null
     },
     walk(player) {
       pose = player
@@ -987,18 +998,19 @@ export function view(canvas) {
 }
 
 // Software rendering for browsers where hardware acceleration is off.
-let pixels
+let modelAtlas, landAtlas
 export function raster(ctx, camera, g, time, outside = true, lawn = null) {
   const pane = outside ? lookup(packIndex(), 7) : null
-  pixels ??= modelPixels()
-  const columns = packIndex() ? 16 : 8,
-    side = columns * 16
   const w = ctx.canvas.width,
     h = ctx.canvas.height,
     buf = ctx.createImageData(w, h)
   if (lawn) paintLawn(buf, camera, time, lawn.pixels, lawn.fogNear)
   const depth = new Float32Array(w * h).fill(Infinity)
   for (const geometry of Array.isArray(g) ? g : [g]) {
+    const terrain = geometry.userData?.terrain
+    const columns = terrain || packIndex() ? 16 : 8
+    const side = columns * 16
+    const pixels = terrain ? (landAtlas ??= modelPixels(true)) : (modelAtlas ??= modelPixels())
     const p = geometry.attributes.position.array,
       c = geometry.attributes.color.array,
       idx = geometry.index.array

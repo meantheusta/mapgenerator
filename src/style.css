@@ -3310,3 +3310,50 @@ body.planning #toast {
 #options .wallPick select, #options .detailPick select {
   text-overflow: ellipsis;
 }
+
+.roadFinish {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 650;
+  gap: 5px;
+  margin: 8px 0;
+}
+.roadFinish canvas {
+  width: 72px;
+  height: 18px;
+  image-rendering: pixelated;
+  border-radius: 4px;
+}
+.roadFinish select {
+  grid-column: 1 / -1;
+  background: #e6e5d9;
+  width: 100%;
+  height: 36px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+.landWorld #fieldPaving {
+  display: none;
+}
+.saveRoads {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 12px;
+  cursor: pointer;
+}
+.saveRoads input {
+  margin: 0;
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+#placement small {
+  display: block;
+  margin-top: 3px;
+  color: #daefca;
+  font: 11px/1.2 monospace;
+  text-align: center;
+}

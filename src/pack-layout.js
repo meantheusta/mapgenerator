@@ -145,6 +145,10 @@ const families = {
   62: cloth,
 }
 const extras = [
+  'coarse_dirt',
+  'gravel',
+  'dirt_path_side',
+  'grass_path_side',
   'hay_block_top',
   'oak_door_top',
   'spruce_door_top',
@@ -166,7 +170,7 @@ export const MAX_CELLS = 256
 export const FIRST_IMAGE = 64
 export function indexPack(images) {
   if (!images.length) return null
-  if (images.length > MAX_CELLS - FIRST_IMAGE) throw Error('capacity')
+  if (images.length > MAX_CELLS - 16 - FIRST_IMAGE) throw Error('capacity')
   return Object.fromEntries(images.map((name, i) => [name, i + FIRST_IMAGE]))
 }
 function first(index, items) {

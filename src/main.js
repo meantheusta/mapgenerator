@@ -1,3 +1,6 @@
+import { pavements, roadSurface } from './road-blocks.js'
+import { roadTile } from './road-surfaces.js'
+import { roadCells } from './landscape.js'
 import { districtPanel } from './district-panel.js'
 import { previewHouse } from './site-tools.js'
 import { geometry } from './mesh.js'
@@ -6,7 +9,7 @@ import { terrainPanel } from './terrain-panel.js'
 import { gallery } from './gallery.js'
 import { roofChoices, wallChoices, roofSurface, wallSurface } from './materials.js'
 import { restorePack, textureMenu } from './pack.js'
-import { makeTiles, sampleTile, packIndex } from './surfaces.js'
+import { makeTiles, modelPixels, sampleTile, packIndex } from './surfaces.js'
 import { adjacent, site, groundKey, gridPoint, gridKey, corner, compatible } from './grid.js'
 import { planeHit, description, rectangle } from './placement.js'
 import { structures, windows, axes } from './architecture.js'
@@ -140,6 +143,38 @@ motion.onchange = () => {
   project(false)
   motion.blur()
 }
+const pavingMenus = [$('#roadPaving'), $('#landPaving')]
+for (const select of pavingMenus) {
+  for (const [id, title] of Object.entries(pavements)) select.add(new Option(title, id))
+  select.onchange = () => {
+    if (select.id === 'roadPaving') project(false)
+    select.blur()
+    commit({ ...state, pavement: select.value })
+  }
+}
+let roadAtlas
+function showPaving() {
+  for (const menu of pavingMenus) {
+    const style = state.pavement ?? (menu.id === 'roadPaving' ? 'bordered' : 'dirt_path')
+    menu.value = style
+    const canvas = menu.previousElementSibling
+    if (canvas.dataset.surface === style && roadAtlas) continue
+    canvas.dataset.surface = style
+    roadAtlas ??= modelPixels(true)
+    const ctx = canvas.getContext('2d')
+    const row = new ImageData(64, 16)
+    const blocks = [true, false, false, true].map((edge) => roadSurface(style, edge))
+    menu.parentElement.title = [...new Set(blocks)].map((s) => 'minecraft:' + s).join(' + ')
+    blocks.forEach((block, col) => {
+      const tile = roadTile(block)
+      for (let y = 0; y < 16; y++) {
+        const start = 4 * (256 * (16 * Math.floor(tile / 16) + y) + 16 * (tile % 16))
+        row.data.set(roadAtlas.subarray(start, start + 64), 4 * (64 * y + col * 16))
+      }
+    })
+    ctx.putImageData(row, 0, 0)
+  }
+}
 function quiet(value) {
   body.classList.toggle('quiet', value)
   $('#quiet').setAttribute('aria-pressed', String(value))
@@ -257,9 +292,14 @@ function afterPlacement(key, level, tool, base = state, angle = diagonal, stairF
     after = restyle(after, key, +$('#theme').value, customVariant ? { variant: customVariant } : {})
   return after
 }
-function placementLabel(text, x, y, bad = false, touch = false) {
+function placementLabel(text, x, y, bad = false, touch = false, block) {
   const label = $('#placement')
   label.textContent = text
+  if (block) {
+    const material = document.createElement('small')
+    material.textContent = 'minecraft:' + block
+    label.append(material)
+  }
   label.classList.toggle('red', bad)
   label.hidden = false
   const half = Math.min(innerWidth / 2, label.offsetWidth / 2 + 8)
@@ -313,7 +353,8 @@ function requestDraft(hit, x, y, instant = false) {
     return
   }
   const bad = tool === 'remove' || level >= LIMIT || layer(state.lots[key], level) === tool
-  placementLabel(description(state.lots, hit, tool), x, y, bad, mode === 'placing')
+  const road = !bad && level === 0 && !layer(state.lots[key], 0) && v.roadAt(x, y)
+  placementLabel(description(state.lots, hit, tool), x, y, bad, mode === 'placing', road)
   if (same || bad || generating) return
   const after = afterPlacement(key, level, tool, state, hit.diagonal, hit.stairFace)
   if (after !== state) scheduleDraft({ ...hit, tool, after }, instant ? 0 : 65)
@@ -768,7 +809,7 @@ $('#shuffleRoom').onclick = () => {
   commit(changeRoom(state, roomKey, insideLevel, undefined, (id + 1) % layouts))
 }
 $('#exitRoom').onclick = () => leaveRoom()
-async function saveComplete(type, snapshot = state, filename, depth = 0) {
+async function saveComplete(type, snapshot = state, filename, depth = 0, includeRoads = false) {
   if (type === 'json' || type === 'png') return saveFile(type, savable(state), world, canvas, v.mesh)
   // Never export a partial house from the floor inspector.
   const full = makeWorker()
@@ -780,7 +821,10 @@ async function saveComplete(type, snapshot = state, filename, depth = 0) {
       full.postMessage({ pack: packIndex(), state: snapshot, ticket: 0, volumeOnly: type !== 'glb' })
     })
     if (type === 'glb') mesh = v.exportMesh(result.geo)
-    await saveFile(type, snapshot, result.world, canvas, mesh, filename, depth)
+    const roads = includeRoads
+      ? roadCells(snapshot.lots, result.world.entrances, snapshot.districts, snapshot.pavement)
+      : undefined
+    await saveFile(type, snapshot, result.world, canvas, mesh, filename, depth, roads)
   } finally {
     mesh?.geometry.dispose()
     full.terminate()
@@ -1102,6 +1146,7 @@ function panel(l) {
   }
 }
 function sync() {
+  showPaving()
   if (insideLevel >= 0) {
     if (layer(state.lots[roomKey], insideLevel) === 'build') roomOptions()
     else leaveRoom(false)
@@ -2117,6 +2162,9 @@ function project(visible) {
   $('#menuToggle').setAttribute('aria-expanded', visible)
 }
 textureMenu(() => {
+  roadAtlas = null
+  for (const menu of pavingMenus) delete menu.previousElementSibling.dataset.surface
+  showPaving()
   v.settle()
   decor.refresh()
   return new Promise((resolve) => {
@@ -2233,6 +2281,7 @@ $$('[data-save]').forEach(
           state,
           depth ? 'voxel-atlas-' + state.seed + '-base' + depth : undefined,
           depth,
+          el.dataset.save === 'schem' && !terrain.scene && $('#saveRoads').checked,
         )
       } catch (e) {
         console.error(e)

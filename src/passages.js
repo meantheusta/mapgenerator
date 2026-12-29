@@ -1,3 +1,4 @@
+import { autoSurface } from './road-blocks.js'
 import { N, H } from './world.js'
 
 // Address paths in survey coordinates, including when the building has
@@ -102,8 +103,8 @@ export function inheritedRoad(plan, previous, width) {
   const { cols, src, terrain } = plan
   const existing = previous.held || new Set()
   const candidates = new Set(existing)
-  const oldRoad = new Set()
-  for (const i of previous.road) oldRoad.add(previous.src[i])
+  const oldRoad = new Map()
+  for (const i of previous.road) oldRoad.set(previous.src[i], i)
   let crosses = false,
     retained = false
   for (let i = 0; i < cols.length; i++) {
@@ -119,11 +120,14 @@ export function inheritedRoad(plan, previous, width) {
   for (const b of previous.houses) if (b.gates.some((i) => anchors.has(previous.src[i]))) matches++
   if (matches < 2) return
   if (!retained) candidates.clear()
-  if (crosses) for (const t of oldRoad) candidates.add(t)
+  if (crosses) for (const t of oldRoad.keys()) candidates.add(t)
   const edits = new Map(terrain.edits)
   for (const k of candidates) {
     if (edits.get(k)?.path) continue
-    edits.set(k, { ...edits.get(k), path: 'dirt_path', y: terrain.ground[k] })
+    const path = oldRoad.has(k)
+      ? autoSurface(previous, oldRoad.get(k), plan.site.pavement ?? 'dirt_path')
+      : previous.streetEdits?.get(k)?.path ?? 'dirt_path'
+    edits.set(k, { ...edits.get(k), path, y: terrain.ground[k] })
   }
   plan.held = candidates
   plan.streetEdits = edits

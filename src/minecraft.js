@@ -1,4 +1,4 @@
-import { schematicVolume, varints, foundation } from './schematic.js'
+import { schematicVolume, varints, foundation, paveVolume } from './schematic.js'
 import { N, H } from './world.js'
 import { roofBlock } from './pack-layout.js'
 import { isFlower, POST, RAIL_X, RAIL_Z, RAIL_CORNER, POT, CROWN, BRACKET } from './details.js'
@@ -298,20 +298,27 @@ export function encode(root, name = '', little = false) {
   return bytes.slice(0, offset)
 }
 const version = int(3465)
-export async function minecraft(type, world, depth = 0) {
-  const { w, h, d, names, voxels, count } = foundation(
+export async function minecraft(type, world, depth = 0, roads) {
+  const model = foundation(
     volume(world, type === 'mcstructure', type === 'schem'),
     type === 'schem' ? depth : 0,
   )
+  if (type === 'schem') {
+    const paved = paveVolume(model, roads, depth)
+    // Preserve the paste point of the unpaved house when a road expands
+    // the bounding box to the south, north or west.
+    const dx = (paved.xmin ?? 0) - (model.xmin ?? 0)
+    const dz = (paved.zmin ?? 0) - (model.zmin ?? 0)
+    return writeSchematic(paved, [0, 0, 0], [dx - Math.floor(model.w / 2), -depth, dz + 1 - model.d])
+  }
+  const { w, h, d, names, voxels, count } = model
   const size = list(3, [w, h, d]),
     palette = list(
       10,
       names.map((name) => ({ Name: str(name) })),
     )
   let bytes
-  if (type === 'schem') {
-    return writeSchematic({ w, h, d, names, voxels }, [0, 0, 0], [-Math.floor(w / 2), -depth, 1 - d])
-  } else if (type === 'nbt') {
+  if (type === 'nbt') {
     const entries = {
       length: count,
       *[Symbol.iterator]() {

@@ -1,3 +1,4 @@
+import { pavements } from './road-blocks.js'
 import { roofChoices, wallChoices } from './materials.js'
 import { compatible } from './grid.js'
 import { structures, windows, axes } from './architecture.js'
@@ -13,6 +14,10 @@ export function readProject(s) {
   if (!s || s.version !== 1 || !s.lots || Array.isArray(s.lots) || typeof s.lots !== 'object')
     throw Error('format')
   const project = { seed: check(s.seed, 0, 999999999), lots: {} }
+  if (s.pavement !== undefined) {
+    if (typeof s.pavement !== 'string' || !Object.hasOwn(pavements, s.pavement)) throw Error('pavement')
+    project.pavement = s.pavement
+  }
   if (s.districts !== undefined) {
     if (!s.districts || Array.isArray(s.districts) || typeof s.districts !== 'object')
       throw Error('districts')

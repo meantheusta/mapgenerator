@@ -35,14 +35,14 @@ function png(canvas) {
     shot.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('PNG')))),
   )
 }
-export async function saveFile(type, state, world, canvas, mesh, filename, depth) {
+export async function saveFile(type, state, world, canvas, mesh, filename, depth, roads) {
   let file,
     ext = type
   if (type === 'json')
     file = new Blob([JSON.stringify({ version: 1, ...state })], { type: 'application/json' })
   if (type === 'png') file = await png(canvas)
   if (['nbt', 'litematic', 'schem', 'mcstructure'].includes(type))
-    file = new Blob([await minecraft(type, world, depth)], { type: 'application/octet-stream' })
+    file = new Blob([await minecraft(type, world, depth, roads)], { type: 'application/octet-stream' })
   if (type === 'glb') file = new Blob([await glb(mesh)], { type: 'model/gltf-binary' })
   const a = document.createElement('a')
   a.download = (filename || 'voxel-atlas-' + state.seed) + '.' + ext

@@ -1,3 +1,5 @@
+import { roadSurface, roadHeight } from './road-blocks.js'
+import { roadTile } from './road-surfaces.js'
 import { skybridges } from './access.js'
 import { layer } from './town.js'
 import { parcelMask } from './district.js'
@@ -210,10 +212,10 @@ function connectDoors(lots, doors, inside) {
   }
   return { gates, links, angledGates, approaches }
 }
-export function paving(buildings, doors, districts, columns = 8) {
+export function roadCells(buildings, doors, districts, style = 'bordered') {
   const lots = groundPlan(buildings)
-  // The flat field uses decorative paths on the room grid. Route and
-  // clip each group independently, including the rough edges of the path.
+  // Route between doorways, then snap to Java blocks *before* testing
+  // boundaries. The same addresses go into the mesh and the .schem.
   const groups = new Map()
   for (const k of doors) {
     const id = lots[k]?.district || 0
@@ -228,40 +230,18 @@ export function paving(buildings, doors, districts, columns = 8) {
       v = Math.floor((b + w) / 2)
     return u >= 0 && u < w && v >= 0 && v < w && mask[u + w * v]
   }
-  const pos = [],
-    uv = [],
-    col = [],
-    visited = new Set()
-  const x = (k) => ((k % SIDE) + 0.5) * STEP - N / 2,
-    z = (k) => (Math.floor(k / SIDE) + 0.5) * STEP - N / 2
+  const cells = new Map()
+  const x = (k) => ((k % SIDE) + 0.5) * STEP - w,
+    z = (k) => (Math.floor(k / SIDE) + 0.5) * STEP - w
   function stamp(cx, cz, rad) {
-    for (let i = Math.floor(cx - rad - 1); i <= cx + rad; i++)
-      for (let j = Math.floor(cz - rad - 1); j <= cz + rad; j++) {
-        const hash = i + N + (j + N) * N * 2
-        if (!inside(i, j) || visited.has(hash) || lots[groundKey(lots, i + N / 2, j + N / 2, false)])
-          continue
-        const r = random(hash * 233)
-        if (Math.hypot(i - cx, j - cz) > rad + (r() - 0.5) * 2.5) continue
-        visited.add(hash)
-        const stone = random((i >> 1) + (j >> 1) * 512)() < 0.025
-        const s = 0.94 + r() * 0.06,
-          c = stone ? [182, 136, 91] : [255, 255, 255]
-        for (const [u, v] of [
-          [0, 0],
-          [1, 1],
-          [1, 0],
-          [0, 0],
-          [0, 1],
-          [1, 1],
-        ]) {
-          const t = 30
-          uv.push(
-            ((t % columns) + 0.01 + ((i & 7) + u) * 0.1225) / columns,
-            1 - (Math.floor(t / columns) + 0.01 + ((j & 7) + v) * 0.1225) / columns,
-          )
-          pos.push(i + u, 0.035, j + v)
-          col.push(c[0] * s, c[1] * s, c[2] * s)
-        }
+    for (let i = Math.max(0, Math.floor((cx - rad + w) / 2)); i < w && i * 2 < cx + rad + w; i++)
+      for (let j = Math.max(0, Math.floor((cz - rad + w) / 2)); j < w && j * 2 < cz + rad + w; j++) {
+        const a = i * 2 + 1,
+          b = j * 2 + 1
+        const dist = Math.hypot(a - w - cx, b - w - cz)
+        if (dist > rad || !inside(a - w, b - w) || lots[groundKey(lots, a, b, false)]) continue
+        const key = i + w * j
+        cells.set(key, Math.min(cells.get(key) ?? Infinity, dist))
       }
   }
   for (const [id, group] of groups) {
@@ -270,11 +250,11 @@ export function paving(buildings, doors, districts, columns = 8) {
     mask = parcel ? parcelMask({ left: 0, back: 0, w, d: w }, parcel.points) : null
     const { gates, links, approaches } = connectDoors(lots, group, (k) => inside(x(k), z(k)))
     for (const [k, dx, dz] of approaches) {
-      for (let d = -7; d <= 0; d++) stamp(x(k) + dx * d, z(k) + dz * d, 3.8)
+      for (let d = -8; d <= 0; d++) stamp(x(k) + dx * d, z(k) + dz * d, 4)
     }
     for (const [a, b] of links)
       for (let d = 0; d <= STEP; d++) {
-        stamp(x(a) + ((x(b) - x(a)) * d) / STEP, z(a) + ((z(b) - z(a)) * d) / STEP, 3.2)
+        stamp(x(a) + ((x(b) - x(a)) * d) / STEP, z(a) + ((z(b) - z(a)) * d) / STEP, 4)
       }
     if (!mask && gates.length) {
       const k = gates.reduce((a, b) => (a > b ? a : b))
@@ -300,12 +280,75 @@ export function paving(buildings, doors, districts, columns = 8) {
             b = z(k) + v * d - u * bend
           const c = groundKey(lots, a + N / 2, b + N / 2, false)
           if (c < 0 || lots[c]) break
-          stamp(a, b, 3.7 * (1 - Math.max(0, d - 38) / 15))
+          stamp(a, b, 4)
         }
       }
     }
   }
+  for (const [i, dist] of cells) cells.set(i, roadSurface(style, dist > 2.12))
+  return cells
+}
+
+export function paving(buildings, doors, districts, style) {
+  const cells = roadCells(buildings, doors, districts, style)
+  const pos = [],
+    uv = [],
+    col = []
+  const w = N / 2
+  // Six vertices per face, counter-clockwise seen from the outside.
+  function face(id, x, y, z, ux, uz, vx, vy, vz, shade, turns = 0) {
+    for (const n of [0, 1, 2, 0, 2, 3]) {
+      const u = +(n === 1 || n === 2),
+        v = +(n >= 2)
+      pos.push(x + ux * u + vx * v, y + vy * v, z + uz * u + vz * v)
+      const corner = (n + turns) % 4
+      const a = +(corner === 1 || corner === 2),
+        b = +(corner >= 2)
+      uv.push(
+        ((id % 16) + 0.006 + 0.988 * a) / 16,
+        1 - (Math.floor(id / 16) + 0.006 + 0.988 * (vy ? (1 - b) / 16 : b)) / 16,
+      )
+      col.push(shade, shade, shade)
+    }
+  }
+  for (const [i, block] of cells) {
+    const x = (i % w) * 2 - w,
+      z = Math.floor(i / w) * 2 - w
+    const top = 2 * (roadHeight(block) - 1)
+    const r = random(i + 1284)
+    const turns = ['dirt_path', 'coarse_dirt', 'gravel', 'stone'].includes(block)
+      ? Math.floor(r() * 4)
+      : 1
+    const shade = Math.round(255 - r() * 17)
+    face(roadTile(block), x, top, z, 0, 2, 2, 0, 0, shade, turns)
+    if (top === 0) continue
+    // A dirt path sits one texel below the surrounding turf or stone.
+    for (const [dx, dz] of [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ]) {
+      const j = i + dx + w * dz
+      const adjacent = Math.abs((j % w) - (i % w)) <= 1 ? cells.get(j) : null
+      if (adjacent === 'dirt_path') continue
+      face(
+        adjacent ? roadTile(adjacent) : 25,
+        x + 1 + dx + dz,
+        top,
+        z + 1 + dz - dx,
+        -dz * 2,
+        dx * 2,
+        0,
+        -top,
+        0,
+        dx ? 137 : 166,
+      )
+    }
+  }
   const g = new T.BufferGeometry()
+  g.userData.terrain = true
+  g.userData.cells = cells
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new T.Uint8BufferAttribute(col, 3, true))

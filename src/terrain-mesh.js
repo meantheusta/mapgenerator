@@ -1,3 +1,5 @@
+import { roadHeight } from './road-blocks.js'
+import { roadTile } from './road-surfaces.js'
 import { faces } from './mesh.js'
 import { lookup } from './pack-layout.js'
 import { packIndex } from './surfaces.js'
@@ -26,12 +28,6 @@ function material(name, pack) {
     tint = 0xffffff
     cap = 'grass_block_top'
     edge = 'grass_block_side'
-  } else if (id === 'dirt_path' || id === 'grass_path') {
-    top = 30
-    side = 25
-    tint = 0xfffce4
-    cap = 'dirt_path_top'
-    edge = 'dirt_path_side'
   } else if (leaf) {
     top = 6
     tint = 0x77ae46
@@ -106,14 +102,29 @@ function material(name, pack) {
       }[id.split('_')[0]] ?? 0xbdb9ae
   }
   const steps = id.endsWith('_stairs') ? name.match(/facing=(\w+)/)?.[1] : null
+  const paving = steps
+    ? id
+        .replace('_stairs', '')
+        .replace(/^stone_brick$/, 'stone_bricks')
+        .replace(/^spruce$/, 'spruce_planks')
+    : id
   const textures = Array.from({ length: 6 }, (_, f) => {
     const up = f === 0 || f === 5
     const tile = up ? top : (side ?? top)
-    const native = pack?.[(up ? cap : edge) ?? id] ?? lookup(pack, tile)
+    const pavement = roadTile(paving, !up)
+    const native = pavement ?? pack?.[(up ? cap : edge) ?? id] ?? lookup(pack, tile)
     const n = native ?? tile,
-      cols = pack ? 16 : 8
+      cols = 16
     const color =
-      native != null ? (leaf || tile === 24 || tile === 26 ? 0x8cc65e : wet ? 0x5ca7dc : 0xffffff) : tint
+      pavement != null
+        ? 0xffffff
+        : native != null
+          ? leaf || tile === 24 || tile === 26
+            ? 0x8cc65e
+            : wet
+              ? 0x5ca7dc
+              : 0xffffff
+          : tint
     return {
       x: n % cols,
       y: Math.floor(n / cols),
@@ -125,6 +136,7 @@ function material(name, pack) {
   })
   return {
     textures,
+    height: roadHeight(id),
     steps,
     cross,
     wet,
@@ -188,6 +200,14 @@ export function landGeometry(scene, previous, dirty) {
     if (!changed.has(k)) changed.set(k, new Map())
     changed.get(k).set(y, id ? t.names.length + id : -1)
   }
+  // Show the actual final material and Y under the brush, including stairs
+  // on a grade. Keep no second copy of the complete map or the edit stack.
+  const overlay = new Map()
+  for (const [i, column] of changed) {
+    const id = column.get(surface[i])
+    if (id >= 0) overlay.set(i, names[id])
+  }
+  scene.groundInfo = { surface, overlay }
   function block(i, y) {
     if (i < 0 || i >= P || y < 0 || (clip[i] >= 0 && y > clip[i])) return null
     const other = changed.get(i)?.get(y)
@@ -241,8 +261,15 @@ export function landGeometry(scene, previous, dirty) {
             y = base[1] + oy + dy * ey,
             z = base[2] + oz + dz * ez
           a.push(x, y, z)
-          const U = face === 2 || face === 4 ? dz : dx,
-            V = face === 0 || face === 5 ? 1 - dz : 1 - dy
+          // Sample just the covered texels on stair treads, risers and path
+          // edges. Plant sprites always use the full crossed-card image.
+          const sprite = u[0] && u[2]
+          const U = sprite ? s : (face === 2 || face === 4 ? oz + dz * ez : ox + dx * ex) / 2,
+            V = sprite
+              ? 1 - dy
+              : face === 0 || face === 5
+                ? 1 - (oz + dz * ez) / 2
+                : 1 - (oy + dy * ey) / 2
           uv.push((tex.x + 0.006 + 0.988 * U) / tex.cols, 1 - (tex.y + 0.006 + 0.988 * V) / tex.cols)
           const l = light * (ao ? 1 - 0.06 * ao[i] : 1)
           c.push(Math.min(255, l * tex.r), Math.min(255, l * tex.g), Math.min(255, l * tex.b))
@@ -312,7 +339,7 @@ export function landGeometry(scene, previous, dirty) {
               ? [[0, m.upper ? 1 : 0, 0, 2, 1, 2]]
               : m.snow
                 ? [[0, 0, 0, 2, m.snow / 4, 2]]
-                : [[0, 0, 0, 2, 2, 2]]
+                : [[0, 0, 0, 2, m.height * 2, 2]]
             if (m.steps) {
               const face = side[['', 'south', 'east', 'north', 'west'].indexOf(m.steps)]
               parts[0] = [0, m.upper ? 1 : 0, 0, 2, 1, 2]
@@ -329,6 +356,9 @@ export function landGeometry(scene, previous, dirty) {
               for (let f = 0; f < 6; f++) {
                 if (f === 5 && y === 0) continue
                 const adjacent = neighbors[f]
+                // Only expose the upper pixel of a full block touching a path.
+                let bottom = sy,
+                  height = ey
                 if (
                   adjacent &&
                   !m.steps &&
@@ -340,12 +370,15 @@ export function landGeometry(scene, previous, dirty) {
                   !adjacent.cross &&
                   (!adjacent.wet || m.wet) &&
                   (!adjacent.leaf || m.leaf)
-                )
-                  continue
+                ) {
+                  if (f === 0 || f === 5 || adjacent.height >= m.height) continue
+                  bottom = adjacent.height * 2
+                  height = ey - bottom
+                }
                 const [n, u, v, lum] = faces[side[f]]
                 const offset = [
                   sx + (n[0] > 0 ? ex : 0),
-                  sy + (n[1] > 0 ? ey : 0),
+                  bottom + (n[1] > 0 ? height : 0),
                   sz + (n[2] > 0 ? ez : 0),
                 ]
                 let ao
@@ -354,7 +387,7 @@ export function landGeometry(scene, previous, dirty) {
                   ao = [h[3] + h[4], h[1] + h[4], h[1] + h[2], h[3] + h[2]]
                   if (coord.turn) ao = ao.slice(4 - coord.turn).concat(ao.slice(0, 4 - coord.turn))
                 }
-                quad(side[f], m.textures[f], light * lum, offset, base, u, v, [ex, ey, ez], ao)
+                quad(side[f], m.textures[f], light * lum, offset, base, u, v, [ex, height, ez], ao)
               }
           }
         }

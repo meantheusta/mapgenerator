@@ -1,3 +1,4 @@
+import { autoSurface } from './road-blocks.js'
 import { foundationColumn, entranceSteps } from './foundations.js'
 import { pathOpenings, inheritedRoad } from './passages.js'
 import { parcelMask } from './district.js'
@@ -192,6 +193,7 @@ export function settlement(world) {
     cols,
     houses,
     districts: world.layout.districts,
+    pavement: world.layout.pavement,
     origin: [left - padding, back - padding],
   }
 }
@@ -710,7 +712,7 @@ export function patch(plan, allowEmpty = false) {
         }
       }
       if (path) {
-        const material = roadBlock(plan, i, edit?.path)
+        const material = roadBlock(plan, i, edit?.path ?? autoSurface(plan, i))
         if (material.includes('_stairs')) steps++
         if (plan.water[i]) bridges++
         target.set(base, index(material))

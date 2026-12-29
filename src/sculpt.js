@@ -3,7 +3,8 @@
 export const surfaces = {
   grass_block: ['Дёрн', '#7ba55a'],
   dirt_path: ['Тропа', '#dfbc70'],
-  coarse_dirt: ['Земля', '#997048'],
+  coarse_dirt: ['Каменистая земля', '#997048'],
+  gravel: ['Гравий', '#998d88'],
   stone: ['Камень', '#989b93'],
   cobblestone: ['Булыжник', '#777c78'],
   sand: ['Песок', '#e6ce93'],

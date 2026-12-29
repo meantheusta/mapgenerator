@@ -106,6 +106,7 @@
           <option value="4">Вниз на 4 блока</option>
           <option value="8">Вниз на 8 блоков</option>
         </select>
+        <label class="saveRoads"><input id="saveRoads" type="checkbox" checked />Включить дорожки</label>
         <button data-save="schem">Скачать .schem</button>
         <details>
           <summary>Как вставить на одной высоте</summary>
@@ -115,7 +116,8 @@
           </p>
           <p>
             Встаньте по центру переднего края на высоте пола. Дом займёт участок к северу (−Z). В
-            WorldEdit проверьте границы через <code>//paste -n</code>.
+            WorldEdit проверьте границы через <code>//paste -n</code>. Дорожки выходят за
+            границы домов и заменяют блоки на высоте пола. Точка вставки остаётся у дома.
           </p>
           <p>
             Вставьте через <code>//paste -a</code>. Воздух пропускается, остальные блоки заменяют
@@ -165,6 +167,10 @@
         <option value="crossing">Дом с переходом</option>
         <option value="arch">Арка между башнями</option>
       </select>
+      <label id="fieldPaving" class="roadFinish">
+        <span>Дорожки</span><canvas width="64" height="16" aria-hidden="true"></canvas>
+        <select id="roadPaving" aria-label="Покрытие дорожек"></select>
+      </label>
       <select id="theme" aria-label="Стиль новых домов">
         <option value="-1">Автовыбор стиля</option>
       </select>
@@ -707,7 +713,8 @@
             >Материал
             <select id="pathMaterial">
               <option value="dirt_path">Тропа</option>
-              <option value="coarse_dirt">Земля</option>
+              <option value="coarse_dirt">Каменистая земля</option>
+              <option value="gravel">Гравий</option>
               <option value="cobblestone">Булыжник</option>
               <option value="stone_bricks">Каменный кирпич</option>
               <option value="stone">Камень</option>
@@ -786,6 +793,10 @@
               </select></label
             >
           </div>
+          <label class="roadFinish">
+            <span>Покрытие автотроп</span><canvas width="64" height="16" aria-hidden="true"></canvas>
+            <select id="landPaving" aria-label="Покрытие автотроп"></select>
+          </label>
           <div class="landActions">
             <button id="landTurn">
               <svg viewBox="0 0 24 24"><path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6" /></svg

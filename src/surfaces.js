@@ -1,3 +1,4 @@
+import { paintRoadTiles } from './road-surfaces.js'
 import { lookup } from './pack-layout.js'
 import * as T from 'three'
 import { random } from './world.js'
@@ -17,7 +18,7 @@ export function useTiles(next, index = null, images = new Map()) {
   sources = images
   overrides = next
 }
-export function makeTiles() {
+export function makeTiles(withOverrides = true) {
   const pixels = new Uint8ClampedArray(COLS * ROWS * 16 * 16 * 4)
   const rand = random(9471)
   let tile = 0
@@ -713,6 +714,7 @@ export function makeTiles() {
     dot(3, y, 0xcfcaba)
     dot(12, y, 0xcfcaba)
   }
+  if (!withOverrides) return pixels
   for (const [index, source] of overrides) {
     for (let i = 0; i < 16; i++) {
       const offset = 4 * ((index % 8) * 16 + 128 * ((index >> 3) * 16 + i))
@@ -723,9 +725,9 @@ export function makeTiles() {
 }
 // The landscape keeps its compact atlas. Each distinct block texture in
 // a pack has its own cell on the model, including related species of wood.
-export function modelPixels() {
+export function modelPixels(terrain = false) {
   const base = makeTiles()
-  if (!raw) return base
+  if (!raw && !terrain) return base
   const pixels = new Uint8ClampedArray(256 * 256 * 4)
   for (let id = 0; id < 64; id++) {
     for (let i = 0; i < 16; i++) {
@@ -739,6 +741,7 @@ export function modelPixels() {
       const dest = 4 * ((id % 16) * 16 + 256 * ((id >> 4) * 16 + i))
       pixels.set(p.subarray(i * 64, i * 64 + 64), dest)
     }
+  if (terrain) paintRoadTiles(pixels, raw, overrides.size ? makeTiles(false) : base)
   return pixels
 }
 export function sampleTile(tiles, number, color, finish) {
@@ -761,12 +764,12 @@ export function sampleTile(tiles, number, color, finish) {
   ctx.putImageData(image, 0, 0)
   return c
 }
-export function surfaces(model = false) {
+export function surfaces(model = false, terrain = false) {
   const can = document.createElement('canvas')
-  const side = model && raw ? 256 : 128
+  const side = terrain || (model && raw) ? 256 : 128
   can.width = can.height = side
   const c = can.getContext('2d')
-  c.putImageData(new ImageData(model ? modelPixels() : makeTiles(), side, side), 0, 0)
+  c.putImageData(new ImageData(terrain || model ? modelPixels(terrain) : makeTiles(), side, side), 0, 0)
   const map = new T.CanvasTexture(can)
   map.magFilter = T.NearestFilter
   map.minFilter = T.NearestMipmapLinearFilter

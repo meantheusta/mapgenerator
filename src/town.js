@@ -230,7 +230,7 @@ export function tint(color, variant) {
     )
     .join('')
 }
-export function town({ lots, seed, districts }, cut = -1, isolate = -1, exteriorOnly = false) {
+export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1, exteriorOnly = false) {
   const { ramps, approach } = accessPlan(lots, layer)
   const size = N * N,
     data = new Uint16Array(size * H),
@@ -1490,7 +1490,7 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
     top,
     owners,
     entrances,
-    layout: { lots, seed, doorways, ...(districts ? { districts } : {}) },
+    layout: { lots, seed, doorways, ...(districts ? { districts } : {}), ...(pavement ? { pavement } : {}) },
     ramps,
     flights: stairs,
     spans,

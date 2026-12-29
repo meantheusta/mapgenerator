@@ -120,13 +120,7 @@ export function terrainPanel({ view: v, notify, rebuild, normal, exit, hide, bus
     const pos = absolute ? ' -o' : ''
     const box = diff
       ? output.measure(kind)
-      : {
-          w: t.w,
-          h: Math.max(t.h, (output?.max ?? -1) + 1),
-          d: t.d,
-          absolute: t.min,
-          offset: t.delta,
-        }
+      : { w: t.w, h: Math.max(t.h, (output?.max ?? -1) + 1), d: t.d, absolute: t.min, offset: t.delta }
     const start = absolute ? box.absolute : box.offset
     const ends = [box.w, box.h, box.d].map((n, i) => start[i] + n - 1)
     $('#landKind').textContent = overlay
@@ -429,6 +423,7 @@ export function terrainPanel({ view: v, notify, rebuild, normal, exit, hide, bus
         : 'На участке видны только блоки схемы.'
     $('#landNew').hidden = enabled || !Object.keys(state.lots).length
     $('.landOptions').hidden = $('.landActions').hidden = !enabled || !land.site
+    $('#landPaving').parentElement.hidden = !enabled || !land.site || !Number(width.value)
     const report = output
       ? 'Изменено ' +
         num(output.changes.length / 3) +
@@ -492,8 +487,11 @@ export function terrainPanel({ view: v, notify, rebuild, normal, exit, hide, bus
     const { u, v: z, i } = hit,
       r = tools.tool === 'move' ? 0 : tools.radius
     $('#landXY').hidden = false
+    const y = land.groundInfo?.surface[i] ?? t.ground[i]
+    const state = land.groundInfo?.overlay.get(i) ?? t.names[t.voxels[i + y * t.w * t.d]]
+    const info = ['path', 'erasePath'].includes(tools.tool) && state ? state.split('[')[0] + '\n' : ''
     $('#landXY').textContent =
-      'X ' + (t.min[0] + u) + '   Y ' + (t.min[1] + t.ground[i]) + '   Z ' + (z + t.min[2])
+      info + 'X ' + (t.min[0] + u) + '   Y ' + (t.min[1] + y) + '   Z ' + (z + t.min[2])
     const inside = (a, b) =>
       a * a + b * b <= (r + 0.25) ** 2 && u + a >= 0 && u + a < t.w && z + b >= 0 && z + b < t.d
     let border = '',
@@ -509,7 +507,11 @@ export function terrainPanel({ view: v, notify, rebuild, normal, exit, hide, bus
           [2, 0],
           [2, 2],
           [0, 2],
-        ].map(([dx, dz]) => v.project(x + dx, yAt(t.ground[j]) + 0.09, w + dz).map((n) => n.toFixed(1)))
+        ].map(([dx, dz]) =>
+          v
+            .project(x + dx, yAt(land.groundInfo?.surface[j] ?? t.ground[j]) + 0.09, w + dz)
+            .map((n) => n.toFixed(1)),
+        )
         fill += 'M' + points.join('L') + 'Z'
         ;[
           [0, -1],
@@ -551,6 +553,7 @@ export function terrainPanel({ view: v, notify, rebuild, normal, exit, hide, bus
       try {
         const partial = { ...land, output: patch(land.plan, true) }
         landGeometry(partial, chunks, dirty)
+        land.groundInfo = partial.groundInfo
         v.landscape(land, chunks, !!land.plan?.w)
         v.draw()
       } catch {

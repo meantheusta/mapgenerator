@@ -696,3 +696,45 @@ export function foundation(model, depth = 0) {
   }
   return { ...model, names, voxels, count, h: h + depth }
 }
+
+// Add only the visible street blocks, after foundations have been built.
+// Absolute X/Z here are Java grid coordinates, not half-cell model indices.
+export function paveVolume(model, cells, depth = 0) {
+  if (!cells?.size) return model
+  const { xmin: left, zmin: back, w: oldW, d: oldD, h } = model
+  let xmin = left,
+    zmin = back,
+    xmax = left + oldW - 1,
+    zmax = back + oldD - 1
+  for (const i of cells.keys()) {
+    const x = i % width,
+      z = Math.floor(i / width)
+    xmin = Math.min(xmin, x)
+    zmin = Math.min(zmin, z)
+    xmax = Math.max(xmax, x)
+    zmax = Math.max(zmax, z)
+  }
+  const w = xmax - xmin + 1,
+    d = zmax - zmin + 1
+  const voxels = new Uint16Array(w * d * h)
+  for (let y = 0; y < h; y++)
+    for (let z = 0; z < oldD; z++) {
+      const row = (y * oldD + z) * oldW
+      voxels.set(model.voxels.subarray(row, row + oldW), (y * d + z + back - zmin) * w + left - xmin)
+    }
+  const names = model.names.slice()
+  const ids = new Map(names.map((s, i) => [s, i]))
+  let count = model.count
+  for (const [i, block] of cells) {
+    const x = (i % width) - xmin,
+      z = Math.floor(i / width) - zmin
+    const k = x + w * (z + d * depth)
+    // Porches, low steps and supports always take priority over a path.
+    if (voxels[k] || voxels[k + w * d] || voxels[k + 2 * w * d]) continue
+    const name = 'minecraft:' + block
+    if (!ids.has(name)) ids.set(name, names.push(name) - 1)
+    voxels[k] = ids.get(name)
+    count++
+  }
+  return { ...model, xmin, zmin, w, d, names, count, voxels }
+}
