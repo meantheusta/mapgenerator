@@ -1,0 +1,56 @@
+#atlasHome {
+  margin: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 36px;
+}
+#atlasHome img {
+  width: 26px;
+}
+#accountTitle {
+  font-size: 15px;
+  font-weight: 700;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+}
+#accountSave {
+  font-weight: 650;
+  padding: 0 15px;
+  height: 44px;
+}
+.atlasError {
+  max-width: 540px;
+  margin: 12vh auto;
+  text-align: center;
+}
+.atlasError a {
+  display: block;
+  margin: 15px;
+  color: #165438;
+}
+@media (max-width: 1290px) {
+  .shortcuts button span {
+    display: none !important;
+  }
+  .shortcuts button {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 840px) {
+  #accountSave {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  #atlasHome {
+    width: 28px;
+  }
+  #atlasHome img {
+    width: 22px;
+  }
+  .history button {
+    width: 32px;
+  }
+}

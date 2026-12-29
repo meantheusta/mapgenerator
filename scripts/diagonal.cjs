@@ -1,0 +1,147 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const fs = require('node:fs/promises')
+;(async () => {
+  const b = await chromium.launch({
+    executablePath: process.env.CHROMIUM || undefined,
+    args: [process.env.SOFT ? '--disable-webgl' : '--enable-unsafe-swiftshader'],
+  })
+  try {
+    const p = await b.newPage({ viewport: { width: 1100, height: 800 }, hasTouch: true })
+    p.setDefaultTimeout(50000)
+    const errors = []
+    p.on('pageerror', (e) => {
+      errors.push(e.message)
+      console.log(e.message, e.stack)
+    })
+    await p.route('http://localhost:4132/**', (route) =>
+      route.fulfill({ contentType: 'text/html', path: process.env.FILE || 'dist/index.html' }),
+    )
+    const ready = async () => {
+      await p.waitForSelector('body[data-ready]')
+      await p.waitForSelector('#world[data-building]', { state: 'detached' })
+    }
+    const shot = async (n) => {
+      if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/' + n + '.png' })
+    }
+    const state = () =>
+      p.evaluate(() => JSON.parse(localStorage['voxel-atlas-project-v3-diagonal']).lots)
+    const click = async (q) => {
+      await p.click(q)
+      await ready()
+    }
+    const save = async (ext) => {
+      await p.click(['png', 'json'].includes(ext) ? '#menuToggle' : '#export')
+      const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-save=' + ext + ']')])
+      if (process.env.SHOTS) await dl.saveAs(process.env.SHOTS + '/Diagonal.' + ext)
+      return fs.readFile(await dl.path())
+    }
+    await p.goto('http://localhost:4132/?sample=diagonal')
+    await ready()
+    assert.equal(await p.getAttribute('#diagonal', 'aria-pressed'), 'true')
+    await shot('angle')
+    await click('#plan')
+    await shot('anglePlan')
+    await click('#plan')
+    if (process.env.SHOTS)
+      for (const ext of ['png', 'json', 'schem', 'glb', 'nbt', 'litematic', 'mcstructure'])
+        console.log(ext, (await save(ext)).length)
+    await click('#inside')
+    await shot('angleRooms')
+    if (!process.env.SOFT) {
+      await click('#walk')
+      await p.waitForSelector('body.walking')
+      await shot('angleWalk')
+      await click('#endWalk')
+    }
+    await click('#exitRoom')
+    await p.click('#menuToggle')
+    await click('#new')
+    await click('#plan')
+    await click('#draw')
+    const a = [408, 231],
+      z = [692, 515]
+    await p.mouse.move(...a)
+    await p.mouse.down()
+    await p.mouse.move(...z, { steps: 5 })
+    await p.mouse.up()
+    await ready()
+    const line = await state()
+    console.log('line', Object.keys(line))
+    assert.deepEqual(Object.keys(line), ['96', '112', '128'])
+    assert.ok(Object.values(line).every((l) => l.diagonal === true))
+    await shot('angleLine')
+    await click('#undo')
+    assert.equal(Object.keys(await state()).length, 0)
+    await click('#redo')
+    await click('#plan')
+    await shot('angleWing')
+    await click('#undo')
+    await p.click('#menuToggle')
+    await click('#new')
+    await click('#plan')
+    await click('#boxBuild')
+    await p.mouse.move(...a)
+    await p.mouse.down()
+    await p.mouse.move(550, 657, { steps: 5 })
+    await p.waitForSelector('#placement.visible')
+    console.log(await p.textContent('#placement'))
+    await shot('angleArea')
+    await p.mouse.up()
+    await ready()
+    assert.equal(Object.keys(await state()).length, 6)
+    await click('#undo')
+    await click('#single')
+    await p.touchscreen.tap(550, 373)
+    await ready()
+    assert.ok((await state())[112].diagonal)
+    await p.keyboard.press('d')
+    assert.equal(await p.getAttribute('#diagonal', 'aria-pressed'), 'false')
+    await p.mouse.click(975, 373)
+    await ready()
+    const mixed = await state()
+    assert.ok(mixed[115] && !mixed[115].diagonal)
+    assert.ok(mixed[112].diagonal)
+    await p.reload()
+    await ready()
+    assert.deepEqual(await state(), mixed)
+    await shot('angleMixed')
+    await p.click('#menuToggle')
+    await click('#new')
+    await click('#diagonal')
+    await p.mouse.click(550, 402)
+    await ready()
+    assert.equal((await state())[112].diagonal, true)
+    await shot('angleRoom')
+    await click('#undo')
+    await p.keyboard.down('Shift')
+    await p.mouse.move(458, 333)
+    await p.mouse.down()
+    await p.mouse.move(665, 510, { steps: 4 })
+    await p.mouse.up()
+    await p.keyboard.up('Shift')
+    await ready()
+    console.log('3D shift drag', Object.keys(await state()))
+    assert.deepEqual(Object.keys(await state()), ['96', '112', '128'])
+    await shot('angleDrag')
+    await click('#undo')
+    assert.equal(Object.keys(await state()).length, 0)
+    await click('#plan')
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: width === 390 ? 844 : 680 })
+      await p.waitForTimeout(220)
+      await shot('angleMobile' + width)
+      const [lhs, rhs] = await Promise.all(
+        ['.history', '.corner'].map((q) => p.locator(q).boundingBox()),
+      )
+      assert.ok(lhs.x + lhs.width <= rhs.x, 'history overlaps corner at ' + width + 'px')
+    }
+    await p.touchscreen.tap(160, 313)
+    await ready()
+    assert.equal((await state())[112].diagonal, true)
+    assert.deepEqual(errors, [])
+    console.log('45° line, area, click, touch, undo/redo, separate grids, save and reload PASS')
+  } finally {
+    await b.close()
+  }
+})()

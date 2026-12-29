@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Voxel Atlas — Каталог построек</title>
+    <meta
+      name="description"
+      content="Редактируйте готовые постройки, стройте с нуля и скачивайте схемы для Minecraft."
+    />
+    <link rel="icon" href="/assets/logo.svg" />
+    <link rel="stylesheet" href="/assets/site.css" />
+    <script type="module" src="/assets/site.js"></script>
+  </head>
+  <body>
+    <header class="header">
+      <div class="wrap top">
+        <a class="brand" href="/"
+          ><img src="/assets/logo.svg" alt="" width="35" height="37" />Voxel Atlas</a
+        >
+        <nav id="nav" aria-label="Навигация"></nav>
+        <div class="actions">
+          <button id="profile" class="link"></button
+          ><button class="primary" data-act="new"><i data-lucide="plus"></i>Новый проект</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main"><div class="loading">Загружаем каталог…</div></main>
+    <footer>
+      <div class="wrap">
+        <span>Voxel Atlas</span><a href="/help">Как пользоваться</a><a href="/editor">Редактор</a
+        ><span>Независимый проект для Minecraft Java</span>
+      </div>
+    </footer>
+    <dialog id="dialog">
+      <button id="close" aria-label="Закрыть" class="icon"></button>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

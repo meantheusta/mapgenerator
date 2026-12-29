@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "lots": {
+    "109": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "110": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "111": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "112": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "113": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "114": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    },
+    "115": {
+      "h": 1,
+      "layers": [
+        "build"
+      ],
+      "kind": "build",
+      "look": 2,
+      "custom": {
+        "color": 0,
+        "foundation": 1
+      }
+    }
+  },
+  "seed": 42716
+}

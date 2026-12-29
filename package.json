@@ -1,0 +1,32 @@
+{
+  "name": "voxel-atlas",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs && node web/build.mjs",
+    "dev": "npm run build && node --watch server/start.mjs",
+    "test": "node --test --test-concurrency=2",
+    "start": "node server/start.mjs",
+    "admin": "node server/manage.mjs admin",
+    "backup": "node server/manage.mjs backup",
+    "set-password": "node server/manage.mjs password",
+    "pretest": "npm run build",
+    "test:web": "node scripts/web-qa.cjs",
+    "dev:editor": "vite --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "lucide": "^0.544.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "playwright": "^1.66.1",
+    "vite": "^7.3.8"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

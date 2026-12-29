@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "seed": 42716,
+  "lots": {
+    "111": {
+      "h": 2,
+      "look": 2,
+      "custom": {
+        "facade": 2
+      }
+    },
+    "112": {
+      "h": 2,
+      "look": 2,
+      "custom": {
+        "facade": 2
+      }
+    },
+    "113": {
+      "h": 2,
+      "look": 2,
+      "custom": {
+        "facade": 2
+      }
+    }
+  }
+}
