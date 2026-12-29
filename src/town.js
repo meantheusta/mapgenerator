@@ -131,15 +131,18 @@ export const initial = {
     ]),
   ),
 }
-export function cluster(lots, key) {
+export function cluster(lots, key, separators) {
   const keys = new Set()
   if (lots[key]) keys.add(key)
-  for (const i of keys) for (const n of links(lots, i)) if (lots[n]) keys.add(n)
+  for (const i of keys) {
+    if (separators?.has(i)) continue
+    for (const n of links(lots, i)) if (lots[n] && !separators?.has(n)) keys.add(n)
+  }
   return [...keys]
 }
-export function restyle(state, key, look, custom) {
+export function restyle(state, key, look, custom, separators) {
   const lots = { ...state.lots }
-  for (const k of cluster(lots, key)) lots[k] = { ...lots[k], look, custom }
+  for (const k of cluster(lots, key, separators)) lots[k] = { ...lots[k], look, custom }
   return { ...state, lots }
 }
 // Levels are indexed from ground. A null is an open span, not a room.
@@ -212,10 +215,8 @@ export function applyTool(state, key, tool, at, diagonal = false, stairFace) {
   }
   stairDirection(lots[key], level, tool === 'stairs' ? stairFace : undefined)
   if (old && tool !== 'build') lots[key] = clearRoom({ ...state, lots }, key, level).lots[key]
-  // Don't repaint the second house when connecting its upper storey.
-  if (!old && level > 0 && tool === 'build' && skybridges(lots, layer).has(key))
-    return { ...state, lots }
-  return restyle({ ...state, lots }, key, look, custom)
+  // An addition to either wing must not repaint the house across the street.
+  return restyle({ ...state, lots }, key, look, custom, skybridges(lots, layer))
 }
 export function tint(color, variant) {
   if (!variant) return color
@@ -312,7 +313,9 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
     doorways = []
   for (const key of Object.keys(lots).map(Number)) {
     if (groups.has(key)) continue
-    const keys = cluster(lots, key)
+    // Movement still uses the entire connected structure. Entrance orientation,
+    // roof ornaments and the main staircase belong to each house separately.
+    const keys = cluster(lots, key, spans)
     const facing = lots[key].front ?? 0
     const fronts = keys.filter(
       (k) => layer(lots[neighborsOf(k)[facing]], 0) !== 'build' && layer(lots[k], 0) === 'build',
@@ -332,7 +335,7 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
     for (const k of keys) groups.set(k, { door, high, facing })
     if (layer(lots[door], 0) === 'build') entrances.push(door)
   }
-  // Ground floors on opposite sides of a suspended gallery retain their own entrances.
+  // A single wing can itself have disconnected ground floors below a cantilever.
   if (spans.size) {
     const seen = new Set()
     for (const k of groups.keys()) {
@@ -480,6 +483,7 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
         while (!layer(lot, end)) end++
         if (cut >= 0 && end > cut) continue
         const tall = (end - level) * FLOOR
+        const passage = spans.get(k)?.floor === end
         const attached = neighbors.map((n) => !!layer(n, end))
         const archX = attached[1] && attached[3],
           archZ = attached[0] && attached[2]
@@ -503,7 +507,9 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
           }
         if (archX || archZ)
           for (let q = 0; q < 16; q++) {
-            const t = 1 + Math.floor(Math.pow(Math.abs(7.5 - q) / 7.5, 1.55) * 7)
+            // Keep the outside arch, but raise the soffit between the piers.
+            // Opposing ground-floor doors need a clear route to the street.
+            const t = 1 + Math.floor(Math.pow(Math.abs(7.5 - q) / 7.5, 1.55) * (passage ? 4 : 7))
             if (archX) box(x + q, y + tall - t, z, 1, t, 16, col, tex)
             else box(x + 1, y + tall - t, z + q, 14, t, 1, col, tex)
           }
@@ -528,9 +534,18 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
               place(u, v, j, beams, pillar ? 2 : span.axis ? RAIL_X : RAIL_Z)
             if (!pillar && u % 2 === 0) place(u, v, 2, beams, POST)
             if (level !== cut) {
+              const outer = v === 3 ? 2 : 13
               place(u, v, 10, beams)
+              if (s.gold && pillar) {
+                for (const t of [1, 8]) place(u, outer, t, 'efb34d', 11)
+              }
               if ([2, 6, 9, 13].includes(u)) place(u, v, 9, beams, 2)
-              if ([4, 11].includes(u)) place(u, v, 9, 'fff1aa', 9)
+              if ([4, 11].includes(u)) {
+                place(u, v, 9, iron, CROWN)
+                place(u, v, 8, 'fff1aa', 9)
+                place(u, v, 7, iron, BRACKET)
+                lights.push([x + (span.axis ? u : v) + 0.5, y + 8.5, z + (span.axis ? v : u) + 0.5])
+              }
             }
           }
           if (level !== cut)
@@ -708,7 +723,8 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
         }
       // In an opaque exterior view the furniture is invisible. The interior
       // inspector, walking camera and file exports use the full room geometry.
-      if (exteriorOnly && cut < 0 && !access.some(Boolean)) {
+      const galleries = neighborsOf(k).map((a) => spans.get(a)?.floor === level)
+      if (exteriorOnly && cut < 0 && !access.some(Boolean) && !galleries.some(Boolean)) {
         box(x + left, y + 1, z + back, w, FLOOR - 1, d, floor, 1)
       } else {
         const firstLamp = lights.length
@@ -758,6 +774,19 @@ export function town({ lots, seed, districts }, cut = -1, isolate = -1, exterior
           }
       }
       for (let face = 0; face < 4; face++) {
+        if (galleries[face]) {
+          // A narrow gallery only opens the centre of its host wall.
+          for (let q = 0; q < STEP; q++) {
+            const [u, v] = stepPoint(face, q, 0)
+            const post = q === 5 || q === 10
+            for (let t = 1; t < FLOOR; t++) {
+              if (q >= 6 && q <= 9 && t < 8) continue
+              const beam = post || t >= 8
+              put(x + u, y + t, z + v, beam ? beams : wall, beam ? postTex : wallTex)
+            }
+          }
+          continue
+        }
         if (near[face] === 'build') continue
         const side = face % 2,
           margin = access[face] ? 0 : inset,

@@ -1,3 +1,5 @@
+import { skybridges } from './access.js'
+import { layer } from './town.js'
 import { parcelMask } from './district.js'
 import { lookup } from './pack-layout.js'
 import * as T from 'three'
@@ -159,8 +161,19 @@ export function woodland(scene) {
   scene.add(trees)
   return trees
 }
-// Connect the front doors without cutting through another building.
+// The routing graph and the paving brush must see the same ground plan.
+// A top-floor link can also have a real room several floors below it.
+function groundPlan(lots) {
+  const ground = { ...lots }
+  for (const k of skybridges(lots, layer).keys()) {
+    if (!layer(lots[k], 0)) delete ground[k]
+  }
+  return ground
+}
 export function trails(lots, doors, inside = () => true) {
+  return connectDoors(groundPlan(lots), doors, inside)
+}
+function connectDoors(lots, doors, inside) {
   const gates = [],
     angledGates = new Set(),
     approaches = []
@@ -197,7 +210,8 @@ export function trails(lots, doors, inside = () => true) {
   }
   return { gates, links, angledGates, approaches }
 }
-export function paving(lots, doors, districts) {
+export function paving(buildings, doors, districts) {
+  const lots = groundPlan(buildings)
   // The flat field uses decorative paths on the room grid. Route and
   // clip each group independently, including the rough edges of the path.
   const groups = new Map()
@@ -254,7 +268,7 @@ export function paving(lots, doors, districts) {
     const parcel = districts?.[id]
     if (parcel && !parcel.roads) continue
     mask = parcel ? parcelMask({ left: 0, back: 0, w, d: w }, parcel.points) : null
-    const { gates, links, approaches } = trails(lots, group, (k) => inside(x(k), z(k)))
+    const { gates, links, approaches } = connectDoors(lots, group, (k) => inside(x(k), z(k)))
     for (const [k, dx, dz] of approaches) {
       for (let d = -7; d <= 0; d++) stamp(x(k) + dx * d, z(k) + dz * d, 3.8)
     }
@@ -264,12 +278,30 @@ export function paving(lots, doors, districts) {
       }
     if (!mask && gates.length) {
       const k = gates.reduce((a, b) => (a > b ? a : b))
-      for (let d = 0; d < 53; d++) {
-        const a = x(k) + 7 * Math.sin(d * 0.115) * Math.min(d / 20, 1),
-          b = z(k) + d
-        const c = groundKey(lots, a + N / 2, b + N / 2, false)
-        if (c < 0 || lots[c]) break
-        stamp(a, b, 3.7 * (1 - Math.max(0, d - 38) / 15))
+      // Opposite doors sharing a landing need a through street perpendicular
+      // to the gallery. The usual southbound trail would run into a wall.
+      const [, dx, dz] = approaches[0]
+      const opposite =
+        gates.length === 2 &&
+        gates[0] === gates[1] &&
+        dx === -approaches[1][1] &&
+        dz === -approaches[1][2]
+      const length = Math.hypot(dx, dz)
+      const directions = opposite
+        ? [
+            [-dz / length, dx / length],
+            [dz / length, -dx / length],
+          ]
+        : [[0, 1]]
+      for (const [u, v] of directions) {
+        for (let d = 0; d < 53; d++) {
+          const bend = 7 * Math.sin(d * 0.115) * Math.min(Math.max(0, d - (opposite ? 10 : 0)) / 20, 1)
+          const a = x(k) + u * d + v * bend,
+            b = z(k) + v * d - u * bend
+          const c = groundKey(lots, a + N / 2, b + N / 2, false)
+          if (c < 0 || lots[c]) break
+          stamp(a, b, 3.7 * (1 - Math.max(0, d - 38) / 15))
+        }
       }
     }
   }

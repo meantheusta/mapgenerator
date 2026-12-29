@@ -353,6 +353,21 @@ export const examples = {
     aim: 14,
     zoom: 0.49,
   },
+  twinGates: {
+    state: {
+      seed: 42716,
+      lots: {
+        111: { h: 2, kind: 'build', front: 1, look: 19, custom: {}, rooms: { 0: 11, 1: 3 } },
+        112: { h: 2, layers: [null, 'build'], kind: 'build', look: 19, custom: {} },
+        113: { h: 2, kind: 'build', front: 3, look: 19, custom: {}, rooms: { 0: 4, 1: 7 } },
+      },
+    },
+    angle: -0.19,
+    pitch: 0.39,
+    aim: 21,
+    centerZ: 0,
+    zoom: 1.14,
+  },
   crossing: {
     state: {
       seed: 42716,

@@ -2,7 +2,8 @@ import { foundationColumn, entranceSteps } from './foundations.js'
 import { pathOpenings, inheritedRoad } from './passages.js'
 import { parcelMask } from './district.js'
 import { N } from './world.js'
-import { cluster, looks } from './town.js'
+import { groundKey } from './grid.js'
+import { cluster, looks, layer } from './town.js'
 import { volume, writeSchematic } from './minecraft.js'
 import { EMPTY, WATER, UNSAFE } from './terrain-file.js'
 
@@ -18,6 +19,10 @@ function around(i, w, n, visit) {
 const structural = (name) =>
   !/(?:leaves|grass_block|potted|flower|carpet|poppy|daisy|dandelion|lantern|moss_block)/.test(name)
 
+// Only clear air under an actual skybridge can share a column with a route.
+// A pier, wall, low brace or an ordinary overhang still blocks the search.
+const obstructs = (column) => column && !column.underpass
+
 // Leave the doorway through the walkable part of the porch. If the
 // front edge is outside a lasso, a side exit can still be in the parcel.
 function porchExit(cols, w, house, doors, inside = () => true) {
@@ -25,7 +30,7 @@ function porchExit(cols, w, house, doors, inside = () => true) {
   if (!exits.size) for (const i of house.feet) if (!cols[i + w]) exits.add(i)
   for (const i of exits) {
     if (!inside(i)) continue
-    if (!cols[i]) return i
+    if (!obstructs(cols[i])) return i
     around(i, w, cols.length, (j) => {
       const c = cols[j]
       if (!c || (c.id === house.id && c.blocks.every(([y]) => y === 0 || y >= 3))) exits.add(j)
@@ -103,7 +108,10 @@ export function settlement(world) {
       back = Math.min(back, z1)
       front = Math.max(front, z1)
       const foot = blocks[0][0] === 0 && structural(model.names[blocks[0][1]])
+      const lot = world.spans?.size ? groundKey(lots, ax * 2 + 1, az * 2 + 1, false) : -1
+      const underpass = world.spans?.has(lot) && !layer(lots[lot], 0) && blocks[0][0] >= 3
       pending.push({
+        ...(underpass ? { underpass: true } : {}),
         x: x1,
         z: z1,
         id,
@@ -142,28 +150,39 @@ export function settlement(world) {
     }
     // Trace an actual doorway out through its stoop. Keep the two columns
     // of a double door level. Follow the actual front of this house.
-    for (const [i, step] of house.doors.sort((a, b) => b[1] - a[1])) {
-      let end = i + step
-      while (cols[end]?.id === house.id && cols[end].blocks.every(([y]) => y === 0 || y >= 3))
-        end += step
-      if (cols[end] || end < 0 || end >= w * d) continue
-      if (
-        !house.gates.length ||
-        Math.abs(house.gates[0] - end) === 1 ||
-        Math.abs(house.gates[0] - end) === w
+    const pairs = []
+    for (const door of house.doors.sort((a, b) => b[1] - a[1])) {
+      const [i, step] = door
+      const pair = pairs.find(
+        ([first]) => first[1] === step && Math.abs(first[0] - i) === (Math.abs(step) === w ? 1 : w),
       )
-        house.gates.push(end)
+      if (pair) pair.push(door)
+      else pairs.push([door])
     }
-    if (!house.gates.length) {
-      // A column, portico or staircase may be in front of the first door.
-      // Look for a walkable exit from the porch, without crossing a wall.
-      const exit = porchExit(
-        cols,
-        w,
-        house,
-        house.doors.map(([i]) => i),
-      )
-      if (exit !== undefined) house.gates.push(exit)
+    // Foundations move as one, while each independent doorway remains a
+    // destination. Never mark two distant entrances as already connected.
+    house.exits = []
+    for (const pair of pairs.length ? pairs : [[]]) {
+      const gates = []
+      for (const [i, step] of pair) {
+        let end = i + step
+        while (
+          cols[end]?.id === house.id &&
+          !cols[end].underpass &&
+          cols[end].blocks.every(([y]) => y === 0 || y >= 3)
+        )
+          end += step
+        if (obstructs(cols[end]) || end < 0 || end >= w * d) continue
+        if (!gates.length || [1, w].includes(Math.abs(gates[0] - end))) gates.push(end)
+      }
+      const doors = pair.map(([i]) => i)
+      if (!gates.length) {
+        const exit = porchExit(cols, w, house, doors)
+        if (exit !== undefined) gates.push(exit)
+      }
+      if (!gates.length) continue
+      house.exits.push({ gates, doors: pair })
+      house.gates.push(...gates)
     }
   }
   return {
@@ -226,7 +245,7 @@ function routes(plan, width, allowed = null) {
         for (const i of gates) if (!pinned.some(([j]) => i === j)) allowed[i] = 0
         continue
       }
-      approach.set(house.id, target)
+      approach.set(house, target)
       for (const i of gates) pinned.push([i, target])
     }
   }
@@ -262,13 +281,13 @@ function routes(plan, width, allowed = null) {
     parent = new Int32Array(n)
   const wall = new Uint8Array(n)
   for (let i = 0; i < n; i++)
-    if (cols[i])
+    if (obstructs(cols[i]))
       around(i, w, n, (j) => {
         wall[j] = 1
       })
   for (const house of houses) {
-    if (allowed && !approach.has(house.id)) continue
-    const elevation = approach.get(house.id) ?? house.y
+    if (allowed && !approach.has(house)) continue
+    const elevation = approach.get(house) ?? house.y
     const gates = house.gates.filter((i) => !blocked(i))
     // At a boundary the doorstep may face out of the selected parcel.
     if (!gates.length && allowed) continue
@@ -298,7 +317,7 @@ function routes(plan, width, allowed = null) {
           break
         }
         around(i, w, n, (j) => {
-          if (cols[j] || blocked(j)) return
+          if (obstructs(cols[j]) || blocked(j)) return
           const rise = Math.abs(ground[i] - ground[j])
           const score =
             v +
@@ -328,7 +347,8 @@ function routes(plan, width, allowed = null) {
     for (let dz = -radius; dz <= radius; dz++)
       for (let dx = -radius; dx <= radius; dx++) {
         const j = i + dz * w + dx
-        if (Math.abs((j % w) - (i % w)) > radius || j < 0 || j >= n || cols[j] || blocked(j)) continue
+        if (Math.abs((j % w) - (i % w)) > radius || j < 0 || j >= n || obstructs(cols[j]) || blocked(j))
+          continue
         if (Math.abs(dx) + Math.abs(dz) <= radius) road.add(j)
       }
   }
@@ -337,8 +357,17 @@ function routes(plan, width, allowed = null) {
 // Solve each parcel separately. Clip both centre lines and widened roads
 // to the same scan-converted boundary used to place the buildings.
 function districtRoutes(plan, width, rotate) {
-  const { site, houses } = plan
-  if (!width || !site.districts) return routes(plan, width)
+  const { site } = plan
+  const houses = plan.houses.flatMap((b) =>
+    b.exits.length > 1
+      ? b.exits.map(({ gates, doors }) => ({
+          ...b,
+          gates: gates.map(rotate),
+          doors,
+        }))
+      : [b],
+  )
+  if (!width || !site.districts) return routes({ ...plan, houses }, width)
   const [left, back] = site.origin
   const road = new Set(),
     edges = new Set(),
@@ -401,7 +430,16 @@ function grade(plan) {
     high[i] = -y
   }
   propagate(low, pins.keys())
-  propagate(high, pins.keys())
+  // Reserve two blocks of headroom below the lowest brace even on a hill.
+  const ceilings = [...pins.keys()]
+  for (const i of road) {
+    const c = plan.cols?.[i]
+    if (!c?.underpass) continue
+    const limit = plan.houses[c.id].y + c.blocks[0][0] - 3
+    high[i] = Math.max(high[i], -limit)
+    ceilings.push(i)
+  }
+  propagate(high, ceilings)
   for (const i of road) {
     if (low[i] > -high[i])
       throw Error(
@@ -677,15 +715,19 @@ export function patch(plan, allowEmpty = false) {
         if (plan.water[i]) bridges++
         target.set(base, index(material))
         for (let y = base + 1; y <= tall; y++) target.set(y, 0)
-      } else {
+      }
+      // A street changes only the ground. Composite the gallery above it at
+      // the house elevation, independent of the graded street elevation.
+      if (c) {
+        const houseY = houses[c.id].y
         let j = 0
-        const through = Math.max(c.top, tall - base)
+        const through = Math.max(c.top, tall - houseY)
         for (let h = 0; h <= through; h++) {
           const b = c.blocks[j]
           if (b && b[0] === h) {
-            target.set(base + h, blocks[b[1]])
+            target.set(houseY + h, blocks[b[1]])
             j++
-          } else if (h > 0 && base + h <= tall) target.set(base + h, 0)
+          } else if (!path && h > 0 && houseY + h <= tall) target.set(houseY + h, 0)
         }
       }
     }

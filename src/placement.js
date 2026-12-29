@@ -1,3 +1,4 @@
+import { bridgeAt } from './access.js'
 import { gridKey, gridPoint, compatible, links } from './grid.js'
 import { layer, LIMIT } from './town.js'
 
@@ -31,7 +32,17 @@ export function description(lots, { key, level, diagonal = false }, action) {
     if (around.some((n) => accepts(layer(n, level)))) return 'Крыльцо' + floor
   }
   if (action !== 'build') return labels[action] + floor
-  if (level > 0 && !layer(lot, level - 1)) return 'На опорах' + floor
+  if (level > 0 && !layer(lot, level - 1)) {
+    if (!lot) {
+      const ref = links(lots, key, diagonal)
+        .map((k) => lots[k])
+        .find(Boolean)
+      const layers = Array(level).fill(null).concat('build')
+      const next = { ...lots, [key]: { h: level + 1, layers, diagonal, offset: ref?.offset } }
+      if (bridgeAt(next, key, layer)) return 'Крытый переход' + floor
+    }
+    return 'На опорах' + floor
+  }
   if (level > 0) return 'Надстроить' + floor
   const attached = links(lots, key, diagonal).some((k) => lots[k])
   return (attached ? 'Пристроить' : 'Новый дом') + floor

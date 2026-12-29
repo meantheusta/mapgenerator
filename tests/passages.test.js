@@ -1,16 +1,17 @@
 import { walkMap } from '../src/walk.js'
-import { stepPoint } from '../src/access.js'
+import { stepPoint, skybridges } from '../src/access.js'
+import { paving } from '../src/landscape.js'
+import { description } from '../src/placement.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { town, layer, applyTool } from '../src/town.js'
 import { example } from '../src/examples.js'
-import { skybridges } from '../src/access.js'
 import { N } from '../src/world.js'
 import { volume } from '../src/minecraft.js'
 import { landVolume, landFixture } from './fixtures/land.js'
 import { readTerrain, fullTerrain } from '../src/terrain-file.js'
 import { sculpt } from '../src/sculpt.js'
-import { fit, patch, settlement } from '../src/settlement.js'
+import { fit, patch, settlement, rotateBlock } from '../src/settlement.js'
 import { passageWorld } from '../src/passages.js'
 import { readProject } from '../src/project.js'
 const room = { look: 2, custom: {}, h: 2, kind: 'build' }
@@ -199,5 +200,103 @@ test('an entrance directly above an imported hillside trail never extends stairs
   for (let z = 0; z < 96; z++) {
     assert.equal(block(final, 48, 8, z), 'minecraft:dirt_path')
     for (let h = 1; h <= 4; h++) assert.equal(block(final, 48, 8 + h, z), 'minecraft:air')
+  }
+})
+
+const towers = (step) => {
+  const face = Number(step === 1 || step === 16)
+  const tower = (front) => ({ ...room, look: 19, front, diagonal: step === 14 || step === 16 })
+  return {
+    seed: 42716,
+    lots: { [112 - step]: tower(face), [112 + step]: tower(face + 2) },
+  }
+}
+
+test('linking two palaces preserves both crowns, front doors and the exact street mesh', () => {
+  for (const step of [1, 15, 14, 16]) {
+    const state = towers(step)
+    const diagonal = state.lots[112 + step].diagonal
+    const hit = { key: 112, level: 1, diagonal }
+    assert.match(description(state.lots, hit, 'build'), /Крытый переход/)
+    const linked = applyTool(state, 112, 'build', 1, diagonal)
+    const before = town(state)
+    const after = town(linked)
+    assert.deepEqual(after.entrances, before.entrances)
+    const doors = (w) => w.layout.doorways.filter((d) => d.isDoor).map((d) => [d.key, d.face])
+    assert.deepEqual(doors(after), doors(before))
+    for (const k of before.entrances) {
+      const centre = 16 * (k % 15) + 8 + N * (16 * Math.floor(k / 15) + 8)
+      assert.ok(before.top[centre] > 40)
+      assert.equal(after.top[centre], before.top[centre])
+    }
+    const original = paving(state.lots, before.entrances)
+    const current = paving(linked.lots, after.entrances)
+    const points = original.attributes.position
+    const alongStreet = Array.from({ length: points.count }, (_, i) =>
+      step === 1 ? points.getZ(i) : points.getX(i),
+    )
+    assert.ok(Math.max(...alongStreet) > 16 && Math.min(...alongStreet) < -16)
+    assert.deepEqual(current.attributes.position.array, original.attributes.position.array)
+    original.dispose()
+    current.dispose()
+    if (!diagonal) {
+      const walk = walkMap(after, linked)
+      for (let u = -2; u < 18; u++) {
+        const clear = [7, 8].some((q) =>
+          walk.surface(112 + (step === 1 ? u : q), 112 + (step === 1 ? q : u), 13),
+        )
+        assert.ok(clear, 'walkable gallery at ' + u)
+      }
+    }
+    assert.deepEqual(applyTool(linked, 112, 'remove', 1).lots, state.lots)
+  }
+})
+
+test('building on a linked wing does not restyle the opposite tower', () => {
+  const state = towers(1)
+  state.lots[113].look = 6
+  const joined = applyTool(state, 112, 'build', 1)
+  const changed = applyTool(joined, 111, 'build', 2)
+  assert.deepEqual(changed.lots[113], state.lots[113])
+  assert.equal(changed.lots[111].h, 3)
+})
+
+test('the street and the gallery share columns in rotated schematics, including changes-only output', async () => {
+  const state = applyTool(towers(1), 112, 'build', 1)
+  const site = settlement(town(state))
+  const terrain = await readTerrain(await landFixture(3, landVolume(64, 64, 50)))
+  for (let turn = 0; turn < 4; turn++) {
+    const plan = fit(site, terrain, { turn, width: 3 })
+    assert.equal(plan.houses.length, 1)
+    const b = plan.houses[0]
+    assert.equal(b.gates.length, 4)
+    const connected = new Set([b.gates[0]])
+    for (const i of connected)
+      for (const j of [i - 1, i + 1, i - plan.w, i + plan.w]) if (plan.road.has(j)) connected.add(j)
+    assert.ok(b.gates.every((i) => connected.has(i)))
+    assert.equal(connected.size, plan.road.size)
+    const out = patch(plan)
+    const file = await readTerrain(await fullTerrain(terrain, out, true))
+    const changes = await readTerrain(await out.download())
+    let shared = 0
+    for (const i of plan.road) {
+      const c = plan.cols[i]
+      if (!c) continue
+      shared++
+      const x = plan.src[i] % terrain.w,
+        z = Math.floor(plan.src[i] / terrain.w)
+      const y = plan.levels[i]
+      assert.match(block(file, x, y, z), /dirt_path|_stairs/)
+      for (let h = 1; h <= 2; h++) assert.equal(block(file, x, y + h, z), 'minecraft:air')
+      const [dx, dy, dz] = out.move
+      assert.equal(block(changes, x - dx, y - dy, z - dz), block(file, x, y, z))
+      for (const [h, id] of c.blocks) {
+        const name = rotateBlock(site.model.names[id], turn)
+        assert.equal(block(file, x, b.y + h, z), name)
+        assert.equal(block(changes, x - dx, b.y + h - dy, z - dz), name)
+      }
+    }
+    assert.ok(shared >= 6)
+    assert.equal(fit(site, terrain, { turn, width: 0 }).road.size, 0)
   }
 })

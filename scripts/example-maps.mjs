@@ -10,7 +10,7 @@ await mkdir('examples', { recursive: true })
 const w = 100,
   d = 100,
   h = 48
-for (const id of ['hillsideHouse', 'crossing', 'road']) {
+for (const id of ['hillsideHouse', 'crossing', 'twinGates', 'road']) {
   const state =
     id === 'road'
       ? {
@@ -28,7 +28,7 @@ for (const id of ['hillsideHouse', 'crossing', 'road']) {
           ? Math.floor(7 + (50 - x) * 0.128 + Math.cos(z * 0.26 + x * 0.12) * 0.65)
           : 5
       for (let y = 0; y <= level; y++) {
-        const street = id === 'road' && Math.abs(x - 50) <= 1
+        const street = (id === 'road' || id === 'twinGates') && Math.abs(x - 50) <= 1
         voxels[x + z * w + y * w * d] = y === level ? (street ? 3 : 2) : 1
       }
     }
@@ -52,7 +52,7 @@ for (const id of ['hillsideHouse', 'crossing', 'road']) {
   sculpt(t)
   const land = terrainScene(t)
   land.houses(town(state))
-  land.calculate(true, 'max', 0)
+  land.calculate(true, 'max', id === 'twinGates' ? 3 : 0)
   const final = await fullTerrain(t, land.output, true)
   const check = await readTerrain(final)
   if (!check.built || check.w !== w) throw Error(id)

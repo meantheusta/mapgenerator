@@ -172,8 +172,9 @@ export function landGeometry(scene, previous, dirty) {
         const c = plan.cols[i],
           k = plan.src[i]
         const passage = plan.passages?.get(i)
-        clip[k] = passage?.floor ?? b.y
-        surface[k] = passage?.floor ?? (c.foot ? b.y : Math.min(b.y, surface[k]))
+        const paving = passage?.floor ?? (plan.road.has(i) ? plan.levels[i] : undefined)
+        clip[k] = paving ?? b.y
+        surface[k] = paving ?? (c.foot ? b.y : Math.min(b.y, surface[k]))
         occlusion[k] = Math.max(surface[k], b.y + c.top)
       }
   }
