@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "seed": 42716,
+  "lots": {
+    "111": {
+      "h": 2,
+      "look": 30,
+      "custom": {},
+      "rooms": {
+        "0": 11,
+        "1": 3
+      }
+    },
+    "112": {
+      "h": 2,
+      "kind": "build",
+      "layers": [
+        null,
+        "build"
+      ],
+      "look": 17,
+      "custom": {},
+      "joinOrder": 1
+    },
+    "113": {
+      "h": 2,
+      "look": 17,
+      "custom": {},
+      "rooms": {
+        "0": 2,
+        "1": 6
+      }
+    },
+    "114": {
+      "h": 2,
+      "look": 17,
+      "custom": {},
+      "kind": "build",
+      "layers": [
+        null,
+        "build"
+      ]
+    }
+  }
+}

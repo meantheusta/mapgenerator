@@ -900,7 +900,7 @@ export function skyline({
     case 'sakura':
       if (open[0])
         for (const u of [1, 13]) {
-          b(u, peak - 3, 17, 2, 4, 2, beams, 2)
+          b(u, peak - 3, 17, 2, 1, 2, beams, 2)
           b(u, peak - 4, 17, 2, 2, 2, 'ef8d92', 22)
           b(u, peak - 5, 17, 2, 1, 2, gold, 11)
         }

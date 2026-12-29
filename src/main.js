@@ -58,6 +58,7 @@ import { N } from './world.js'
 import { view } from './view.js'
 import {
   applyTool,
+  linkedLots,
   layer,
   initial,
   looks,
@@ -251,7 +252,7 @@ function discardDraft(redraw = true) {
   $('#placement').classList.remove('visible')
   $('#placement').hidden = true
 }
-function afterPlacement(key, level, tool, base = state, angle = diagonal, stairFace, offset) {
+function afterPlacement(key, level, tool, base = state, angle = diagonal, stairFace, offset, from) {
   if (
     terrain?.scene &&
     offset &&
@@ -267,7 +268,7 @@ function afterPlacement(key, level, tool, base = state, angle = diagonal, stairF
         return base
     }
   }
-  let after = applyTool(base, key, tool, level, angle, stairFace)
+  let after = applyTool(base, key, tool, level, angle, stairFace, from)
   if (after === base || tool === 'remove') return after
   if (offset?.some(Boolean) && !base.lots[key]) after.lots[key] = { ...after.lots[key], offset }
   if (recipe) {
@@ -333,6 +334,7 @@ function requestDraft(hit, x, y, instant = false) {
     draft &&
     draft.diagonal === hit.diagonal &&
     draft.stairFace === hit.stairFace &&
+    draft.from === hit.from &&
     draft.key === key &&
     draft.level === level &&
     draft.tool === tool
@@ -356,7 +358,7 @@ function requestDraft(hit, x, y, instant = false) {
   const road = !bad && level === 0 && !layer(state.lots[key], 0) && v.roadAt(x, y)
   placementLabel(description(state.lots, hit, tool), x, y, bad, mode === 'placing', road)
   if (same || bad || generating) return
-  const after = afterPlacement(key, level, tool, state, hit.diagonal, hit.stairFace)
+  const after = afterPlacement(key, level, tool, state, hit.diagonal, hit.stairFace, hit.offset, hit.from)
   if (after !== state) scheduleDraft({ ...hit, tool, after }, instant ? 0 : 65)
 }
 function showDraft() {
@@ -589,7 +591,7 @@ variants.forEach((name, i) => $('#variant').add(new Option(name, i)))
 $('#styles').onclick = $('#look').onclick = () => {
   hideGhost()
   styleKey = houseKey()
-  const lot = state.lots[styleKey]
+  const lot = linkedLots(state.lots)[styleKey]
   currentStyle = lot?.look ?? Math.max(0, +$('#theme').value)
   $('#scope').value = lot ? 'house' : 'new'
   $('#scope').disabled = !lot
@@ -731,7 +733,7 @@ function roomOptions() {
   $('#roomPanel').hidden = !active
   markRoom()
   if (!active || walking) return decor.hide()
-  const lot = state.lots[roomKey]
+  const lot = linkedLots(state.lots)[roomKey]
   decor.sync(lot, insideLevel, homeRooms().length)
   const id = roomType(lot, roomKey, insideLevel, state.seed)
   const variant = lot.arrangements?.[insideLevel] ?? lot.custom.variant ?? 0
@@ -804,7 +806,7 @@ $('#roomType').onchange = (e) => {
   e.target.blur()
 }
 $('#shuffleRoom').onclick = () => {
-  const lot = state.lots[roomKey]
+  const lot = linkedLots(state.lots)[roomKey]
   const id = lot.arrangements?.[insideLevel] ?? lot.custom.variant ?? 0
   commit(changeRoom(state, roomKey, insideLevel, undefined, (id + 1) % layouts))
 }
@@ -848,7 +850,7 @@ function editor(key) {
   sync()
 }
 function styleChange(patch, step = 0) {
-  const l = state.lots[selected]
+  const l = linkedLots(state.lots)[selected]
   if (!l) return
   const look = (l.look + step + looks.length) % looks.length
   if (step) {
@@ -1153,7 +1155,7 @@ function sync() {
   }
   if (selected >= 0) {
     if (!state.lots[selected]) editor(-1)
-    else panel(state.lots[selected])
+    else panel(linkedLots(state.lots)[selected])
   }
   $('#undo').disabled = !previous.length
   $('#redo').disabled = !next.length
@@ -1736,7 +1738,7 @@ function clickTarget(x, y, action) {
   }
   return hit
 }
-function act({ key, level, diagonal: angle, stairFace, offset }, action) {
+function act({ key, level, diagonal: angle, stairFace, offset, from }, action) {
   if (insideLevel >= 0) {
     if (!detail) chooseRoom(key, !cluster(state.lots, roomKey).includes(key))
     return
@@ -1771,12 +1773,13 @@ function act({ key, level, diagonal: angle, stairFace, offset }, action) {
   const candidate =
     draft?.diagonal === angle &&
     draft.stairFace === stairFace &&
+    draft.from === from &&
     draft?.key === key &&
     draft.level === level &&
     draft.tool === action
       ? draft
       : null
-  const after = candidate?.after || afterPlacement(key, level, action, state, angle, stairFace, offset)
+  const after = candidate?.after || afterPlacement(key, level, action, state, angle, stairFace, offset, from)
   if (after === state) {
     if (level >= LIMIT || v.planning) notify(description(state.lots, { key, level }, action))
     return
@@ -1930,6 +1933,7 @@ function paintRow(x, y, first = false) {
       key: hit.key,
       offset: terrain?.scene ? (hit.offset ?? state.lots[hit.key]?.offset ?? [0, 0]) : null,
       visited: new Set(),
+      from: hit.from,
       tool,
       angle: hit.diagonal,
     }
@@ -1958,7 +1962,17 @@ function paintRow(x, y, first = false) {
     const k = gridKey(u, w, angle)
     if (!visited.has(k) && compatible(state.lots, k, angle)) {
       if (stroke.tool === 'remove' || !layer(state.lots[k], level)) {
-        const after = afterPlacement(k, level, stroke.tool, state, angle, hit.stairFace, stroke.offset)
+        const after = afterPlacement(
+          k,
+          level,
+          stroke.tool,
+          state,
+          angle,
+          hit.stairFace,
+          stroke.offset,
+          stroke.from,
+        )
+        stroke.from = k
         if (after !== state) visited.add(k)
         state = after
       }

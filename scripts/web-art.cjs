@@ -45,10 +45,9 @@ const fs = require('node:fs/promises')
         name: 'isolate',
         setup: (b) =>
           b.onLoad({ filter: /src\/view\.js$/ }, async ({ path }) => ({
-            contents: (await fs.readFile(path, 'utf8')).replace(
-              'scene.add(road)',
-              'road.visible=false;scene.add(road)',
-            ),
+            contents: (await fs.readFile(path, 'utf8'))
+              .replace('scene.add(road)', 'road.visible=false;scene.add(road)')
+              .replace('scene.background = cache.texture', 'scene.background = null'),
           })),
       },
     ],

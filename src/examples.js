@@ -1,5 +1,5 @@
 import { buildings } from './buildings.js'
-import { initial, cell } from './town.js'
+import { initial, cell, applyTool } from './town.js'
 
 // Rows run back to front. Each string describes a stack from the ground up.
 const types = { h: 'build', p: 'deck', c: 'canopy', s: 'stairs', '-': null }
@@ -26,6 +26,26 @@ function palaceWing(...levels) {
     lot.textiles[f] = v[3]
   })
   return lot
+}
+// Same two original wings. The wall used to close the gap selects the style.
+function courtyard(from) {
+  const state = {
+    seed: 42716,
+    lots: {
+      111: { h: 2, look: 30, custom: {}, rooms: { 0: 11, 1: 3 } },
+      113: { h: 2, look: 17, custom: {}, rooms: { 0: 2, 1: 6 } },
+      114: { h: 2, look: 17, custom: {}, kind: 'build', layers: [null, 'build'] },
+    },
+  }
+  return {
+    state: applyTool(state, 112, 'build', 1, false, undefined, from),
+    angle: -0.15,
+    pitch: 0.32,
+    aim: 16,
+    centerX: 8,
+    centerZ: 1,
+    zoom: 1.12,
+  }
 }
 export const examples = {
   ...buildings,
@@ -353,6 +373,8 @@ export const examples = {
     aim: 14,
     zoom: 0.49,
   },
+  sakuraGates: courtyard(113),
+  oasisGates: courtyard(111),
   twinGates: {
     state: {
       seed: 42716,

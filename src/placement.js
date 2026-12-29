@@ -1,6 +1,7 @@
 import { bridgeAt } from './access.js'
 import { gridKey, gridPoint, compatible, links } from './grid.js'
-import { layer, LIMIT } from './town.js'
+import { layer, LIMIT, linkedLots } from './town.js'
+import { styleNames } from './styles.js'
 
 const labels = { build: 'Комната', deck: 'Терраса', canopy: 'Навес', stairs: 'Лестница' }
 export function planeHit(lots, key, action, pinned = -1) {
@@ -16,7 +17,7 @@ export function planeHit(lots, key, action, pinned = -1) {
   }
   return { key, level }
 }
-export function description(lots, { key, level, diagonal = false }, action) {
+export function description(lots, { key, level, diagonal = false, from }, action) {
   const lot = lots[key],
     part = layer(lot, level)
   if (level >= LIMIT) return 'Максимум 7 этажей'
@@ -39,7 +40,10 @@ export function description(lots, { key, level, diagonal = false }, action) {
         .find(Boolean)
       const layers = Array(level).fill(null).concat('build')
       const next = { ...lots, [key]: { h: level + 1, layers, diagonal, offset: ref?.offset } }
-      if (bridgeAt(next, key, layer)) return 'Крытый переход' + floor
+      if (bridgeAt(next, key, layer)) {
+        const name = lots[from] && styleNames[linkedLots(lots)[from].look]
+        return 'Крытый переход' + floor + (name ? ' · ' + name : '')
+      }
     }
     return 'На опорах' + floor
   }

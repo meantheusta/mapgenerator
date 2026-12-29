@@ -107,6 +107,7 @@ export function readProject(s) {
     for (const [prop, max] of Object.entries(allowed))
       if (l.custom?.[prop] !== undefined) custom[prop] = check(l.custom[prop], 0, max)
     const lot = { h: check(l.h, 1, LIMIT), look: check(l.look, 0, looks.length - 1), custom }
+    if (l.joinOrder !== undefined) lot.joinOrder = check(l.joinOrder, 1, Number.MAX_SAFE_INTEGER)
     if (l.front !== undefined) lot.front = check(l.front, 0, 3)
     if (l.diagonal !== undefined && typeof l.diagonal !== 'boolean') throw Error('angle')
     if (l.diagonal) lot.diagonal = true

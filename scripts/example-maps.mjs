@@ -10,7 +10,7 @@ await mkdir('examples', { recursive: true })
 const w = 100,
   d = 100,
   h = 48
-for (const id of ['hillsideHouse', 'crossing', 'twinGates', 'road']) {
+for (const id of ['hillsideHouse', 'crossing', 'twinGates', 'sakuraGates', 'oasisGates', 'road']) {
   const state =
     id === 'road'
       ? {

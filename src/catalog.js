@@ -15,6 +15,7 @@ export function styleLots(lots, key, look, variant, scope) {
     const lot = sample ? { h: 2 } : lots[k]
     const custom = variant ? { variant } : {}
     if (lot.custom?.shop) Object.assign(custom, { shop: lot.custom.shop, stall: 1 })
+    if (lot.custom?.foundation) custom.foundation = lot.custom.foundation
     if (lot.custom?.stairStyle) custom.stairStyle = lot.custom.stairStyle
     result[k] = { ...lot, look, custom }
   }

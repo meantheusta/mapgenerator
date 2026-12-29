@@ -159,8 +159,8 @@ export function construction(before, after, hit, carry) {
     if (dy && Math.abs(dy) <= 11 && (y === topA || y === topB)) {
       const from = q + topA * plane,
         to = q + topB * plane
-      const one = before.state.lots[old.owners[from] - 1],
-        two = after.state.lots[next.owners[to] - 1]
+      const one = old.layout.lots[old.owners[from] - 1],
+        two = next.layout.lots[next.owners[to] - 1]
       slide =
         one &&
         two &&

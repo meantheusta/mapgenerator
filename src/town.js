@@ -1,3 +1,4 @@
+import { bridgeFrame, buildGallery } from './skybridge.js'
 import { bayFor, dressBay, crossGable } from './elevations.js'
 import { traditions, frontage, skyline, styleFloor } from './traditions.js'
 import { roofSurface, wallSurface } from './materials.js'
@@ -14,7 +15,7 @@ import {
   iron,
   POT,
 } from './details.js'
-import { accessPlan, slot, stepPoint, stepHeight, skybridges, rampProfile } from './access.js'
+import { accessPlan, slot, stepPoint, stepHeight, bridgeAt, skybridges, rampProfile } from './access.js'
 import { windowFor, windowBay, roofPalette, patch, gableEnd, dormer } from './architecture.js'
 import { furnish, changeRoom, dress, flooring } from './rooms.js'
 import { extraLooks, design } from './styles.js'
@@ -140,9 +141,47 @@ export function cluster(lots, key, separators) {
   }
   return [...keys]
 }
+// A gallery carries the common architecture. Keep the unlinked facades in
+// the project so removing the span also works after a save / reopen.
+const localDetails = ['stairStyle', 'shop', 'foundation']
+function sharedExterior(lot, source, preserve = localDetails) {
+  const custom = { ...source.custom }
+  for (const prop of preserve) {
+    if (lot.custom[prop] === undefined) delete custom[prop]
+    else custom[prop] = lot.custom[prop]
+  }
+  if (lot.custom.shop && preserve.includes('shop')) custom.stall = lot.custom.stall ?? 1
+  return { ...lot, look: source.look, custom }
+}
+
+export function linkedLots(lots, spans = skybridges(lots, layer)) {
+  if (!spans.size) return lots
+  const result = { ...lots }
+  const seen = new Set()
+  for (const key of spans.keys()) {
+    if (seen.has(key)) continue
+    const keys = cluster(lots, key)
+    // The last completed span wins, even when it connects two older groups.
+    // In older saves the existing gallery already carries the chosen style.
+    let lead = key
+    for (const k of keys) {
+      seen.add(k)
+      if (spans.has(k) && (lots[k].joinOrder || 0) > (lots[lead].joinOrder || 0)) lead = k
+    }
+    for (const k of keys) result[k] = sharedExterior(lots[k], lots[lead])
+  }
+  return result
+}
+
 export function restyle(state, key, look, custom, separators) {
   const lots = { ...state.lots }
-  for (const k of cluster(lots, key, separators)) lots[k] = { ...lots[k], look, custom }
+  const keys = cluster(lots, key, separators)
+  // Repainting e.g. a roof must not copy one wing's stairs and shops to all others.
+  const linked = !separators && keys.some((k) => bridgeAt(lots, k, layer))
+  const preserve = linked && localDetails.filter((prop) => lots[key].custom[prop] === custom[prop])
+  for (const k of keys) {
+    lots[k] = linked ? sharedExterior(lots[k], { look, custom }, preserve) : { ...lots[k], look, custom }
+  }
   return { ...state, lots }
 }
 // Levels are indexed from ground. A null is an open span, not a room.
@@ -162,7 +201,7 @@ function stairDirection(lot, level, face) {
   if (Object.keys(dirs).length) lot.stairFaces = dirs
   else delete lot.stairFaces
 }
-export function applyTool(state, key, tool, at, diagonal = false, stairFace) {
+export function applyTool(state, key, tool, at, diagonal = false, stairFace, from) {
   if (key < 0 || key >= SIDE * SIDE) return state
   const lots = { ...state.lots },
     old = lots[key]
@@ -185,7 +224,8 @@ export function applyTool(state, key, tool, at, diagonal = false, stairFace) {
   if (level >= LIMIT || level < 0 || layers[level] === tool) return state
   while (layers.length < level) layers.push(null)
   layers[level] = tool
-  let ref = old
+  let ref = old,
+    source = key
   if (!ref) {
     const seen = new Set()
     let largest = 0
@@ -195,6 +235,7 @@ export function applyTool(state, key, tool, at, diagonal = false, stairFace) {
       for (const member of group) seen.add(member)
       if (group.length > largest) {
         ref = lots[n]
+        source = n
         largest = group.length
       }
     }
@@ -215,8 +256,19 @@ export function applyTool(state, key, tool, at, diagonal = false, stairFace) {
   }
   stairDirection(lots[key], level, tool === 'stairs' ? stairFace : undefined)
   if (old && tool !== 'build') lots[key] = clearRoom({ ...state, lots }, key, level).lots[key]
-  // An addition to either wing must not repaint the house across the street.
-  return restyle({ ...state, lots }, key, look, custom, skybridges(lots, layer))
+  const spans = skybridges(lots, layer)
+  if (spans.has(key)) {
+    // At a two-sided opening, a facade click is more specific than the
+    // largest-neighbour rule used when placing a cell in plan view.
+    if (links(lots, key).includes(from) && layer(lots[from], level) === 'build') source = from
+    const before = linkedLots(state.lots)
+    const lead = before[source] ?? lots[key]
+    const latest = Math.max(0, ...Object.values(lots).map((l) => l.joinOrder || 0))
+    lots[key] = { ...sharedExterior(lots[key], lead), joinOrder: latest + 1 }
+    return { ...state, lots }
+  }
+  // An addition to one wing must not erase the opposite wing's saved facade.
+  return restyle({ ...state, lots }, key, look, custom, spans)
 }
 export function tint(color, variant) {
   if (!variant) return color
@@ -231,6 +283,8 @@ export function tint(color, variant) {
     .join('')
 }
 export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1, exteriorOnly = false) {
+  const spans = skybridges(lots, layer)
+  lots = linkedLots(lots, spans)
   const { ramps, approach } = accessPlan(lots, layer)
   const size = N * N,
     data = new Uint16Array(size * H),
@@ -303,7 +357,6 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
     walnut = '674632',
     oak = 'bc9259',
     leaf = '77a142'
-  const spans = skybridges(lots, layer)
   const bridgeLots = new Set([...spans.keys()].map((k) => lots[k]))
   const covered = (n) => n && !bridgeLots.has(n) && n.kind !== 'deck' && n.kind !== 'stairs'
   const neighborsOf = (k) => links(lots, k)
@@ -464,6 +517,7 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
     )
     const lightsStart = lights.length,
       facadesStart = facades.length
+    const frame = spans.has(k) ? bridgeFrame(s, style) : null
     const peak = h * FLOOR
     for (let level = 0; level < h; level++) {
       if (cut >= 0 && level > cut) break
@@ -488,8 +542,8 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
         const archX = attached[1] && attached[3],
           archZ = attached[0] && attached[2]
         const thick = desert || archX || archZ
-        const col = desert ? 'dfbd83' : thick ? stone : walnut,
-          tex = thick ? 3 : 2
+        const col = passage ? frame.color : desert ? 'dfbd83' : thick ? stone : walnut,
+          tex = passage ? frame.tile : thick ? 3 : 2
         const supports = archX || archZ ? 2 : thick ? 3 : 2
         for (let a of [0, 1])
           for (let b of [0, 1]) {
@@ -510,51 +564,34 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
             // Keep the outside arch, but raise the soffit between the piers.
             // Opposing ground-floor doors need a clear route to the street.
             const t = 1 + Math.floor(Math.pow(Math.abs(7.5 - q) / 7.5, 1.55) * (passage ? 4 : 7))
-            if (archX) box(x + q, y + tall - t, z, 1, t, 16, col, tex)
-            else box(x + 1, y + tall - t, z + q, 14, t, 1, col, tex)
+            const archTex = passage && !frame.stone ? 1 : tex
+            if (archX) box(x + q, y + tall - t, z, 1, t, 16, col, archTex)
+            else box(x + 1, y + tall - t, z + q, 14, t, 1, col, archTex)
           }
         for (let a of [1, 13]) {
-          box(x + a, y + tall - 2, z, 2, 2, 16, desert ? col : beams, 1)
-          box(x, y + tall - 2, z + a, 16, 2, 2, desert ? col : beams, 1)
+          const beam = passage || desert ? col : beams
+          const trim = passage && frame.stone ? tex : 1
+          box(x + a, y + tall - 2, z, 2, 2, 16, beam, trim)
+          box(x, y + tall - 2, z + a, 16, 2, 2, beam, trim)
         }
         continue
       }
       const span = spans.get(k)
       if (span?.floor === level) {
-        // Narrow covered timber walk with an open centre, braces and two bays.
-        const place = (u, v, h, col, tex = 1, finish) =>
-          put(x + (span.axis ? u : v), y + h, z + (span.axis ? v : u), col, tex, finish)
-        for (let u = 0; u < 16; u++) {
-          for (let v = 3; v <= 12; v++) {
-            place(u, v, 0, v === 3 || v === 12 ? beams : oak)
-          }
-          for (let v of [3, 12]) {
-            const pillar = [0, 1, 7, 8, 14, 15].includes(u)
-            for (let j = 1; j < (pillar ? 11 : 4); j++)
-              place(u, v, j, beams, pillar ? 2 : span.axis ? RAIL_X : RAIL_Z)
-            if (!pillar && u % 2 === 0) place(u, v, 2, beams, POST)
-            if (level !== cut) {
-              const outer = v === 3 ? 2 : 13
-              place(u, v, 10, beams)
-              if (s.gold && pillar) {
-                for (const t of [1, 8]) place(u, outer, t, 'efb34d', 11)
-              }
-              if ([2, 6, 9, 13].includes(u)) place(u, v, 9, beams, 2)
-              if ([4, 11].includes(u)) {
-                place(u, v, 9, iron, CROWN)
-                place(u, v, 8, 'fff1aa', 9)
-                place(u, v, 7, iron, BRACKET)
-                lights.push([x + (span.axis ? u : v) + 0.5, y + 8.5, z + (span.axis ? v : u) + 0.5])
-              }
-            }
-          }
-          if (level !== cut)
-            for (let v = 1; v <= 14; v++) {
-              const rise = 11 + Math.floor(Math.min(v - 1, 14 - v) / 2)
-              place(u, v, rise - 1, beams)
-              place(u, v, rise, roof[0], roofTex, finishRoof)
-            }
-        }
+        buildGallery({
+          frame,
+          s,
+          span,
+          cut: level === cut,
+          put,
+          x,
+          y,
+          z,
+          roof,
+          roofTex,
+          finishRoof,
+          lights,
+        })
         continue
       }
       if (kind === 'stairs') {
@@ -1091,9 +1128,12 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
     if (!covered(lot) || (cut >= 0 && h > cut)) continue
     roofs.push(() => {
       owner = k
+      // Meet the gallery canopy at the wall. Projecting the full eave
+      // into the next bay makes two upturned corners cross its ridge.
+      const link = neighborsOf(k).map((n) => spans.get(n)?.floor === h - 1)
+      const open = heightsAt.map((n, f) => n < h && !layer(neighbors[f], h) && !link[f])
       const crown = () => {
         if (!showPiece) return
-        const open = heightsAt.map((n, f) => n < h && !layer(neighbors[f], h))
         skyline({
           style,
           box,
@@ -1164,7 +1204,7 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
       }
       const joined = plan.connected
       const higher = heightsAt.map((n) => n > h)
-      const exposed = heightsAt.map((n, a) => n < h && !layer(neighbors[a], h))
+      const exposed = open
       const lean =
         !s.axis &&
         !s.structure &&
@@ -1211,7 +1251,7 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
             const [t, apex] = plan.radial(u, v)
             crest = apex
             const corner =
-              !joined[u < 8 ? 3 : 1] && !joined[v < 8 ? 2 : 0] ? Math.max(0, 2 - Math.max(rx, rz)) : 0
+              exposed[u < 8 ? 3 : 1] && exposed[v < 8 ? 2 : 0] ? Math.max(0, 2 - Math.max(rx, rz)) : 0
             rise = Math.round(
               s.profile === 'dome'
                 ? 9 * Math.sqrt(1 - (1 - t) ** 2)
@@ -1246,7 +1286,14 @@ export function town({ lots, seed, districts, pavement }, cut = -1, isolate = -1
             if (signature === 'tea') rise = Math.min(5, rise)
             if (signature === 'inn') rise = Math.min(rise * 1.35, plan.height * 0.73 + 0.36 * rise)
             if (signature === 'shrine') rise = Math.round(rise * 0.78 + fraction * 4)
-            if (signature === 'sakura' && rx < 1 && rz < 1) rise += Math.min(3, 1 - Math.max(rx, rz))
+            if (
+              signature === 'sakura' &&
+              rx < 1 &&
+              rz < 1 &&
+              exposed[u < 8 ? 3 : 1] &&
+              exposed[v < 8 ? 2 : 0]
+            )
+              rise += Math.min(3, 1 - Math.max(rx, rz))
             rise *= style.pitch
           }
           rise = Math.round(rise * [1, 0.8, 1.15, 0.66, 1.3][s.shapeVariant ?? 0])
@@ -1610,8 +1657,20 @@ function localPick({ p, dir }, world, state, tool, diagonal = false, land = null
     if (p.y >= h * FLOOR - 2 || (p.y >= level * FLOOR + FLOOR - 1 && !layer(lot, level + 1)))
       return { key, level: level + 1 }
     const neighbor = adjacent(key, lot.diagonal)[sideOf(p, key, lot.diagonal)]
-    if (neighbor >= 0 && !layer(state.lots[neighbor], level))
-      return { key: neighbor, level, ...(lot.diagonal || diagonal ? { diagonal: !!lot.diagonal } : {}) }
+    if (neighbor >= 0 && !layer(state.lots[neighbor], level)) {
+      const joining =
+        tool === 'build' &&
+        level > 0 &&
+        links(state.lots, neighbor, !!lot.diagonal).some(
+          (n) => n !== key && layer(state.lots[n], level) === 'build',
+        )
+      return {
+        key: neighbor,
+        level,
+        ...(joining ? { from: key } : {}),
+        ...(lot.diagonal || diagonal ? { diagonal: !!lot.diagonal } : {}),
+      }
+    }
     return { key, level: h }
   }
   if (land) return base

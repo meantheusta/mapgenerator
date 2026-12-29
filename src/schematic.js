@@ -1,4 +1,5 @@
-import { styleFloor } from './traditions.js'
+import { bridgeFrame } from './skybridge.js'
+import { styleFloor, traditions } from './traditions.js'
 import { N, H } from './world.js'
 import { SIDE, links, roomTurn } from './grid.js'
 import { layer, looks } from './town.js'
@@ -565,19 +566,24 @@ export function schematicVolume(world, base) {
     }
   }
   for (const [key, { floor, axis }] of spans || []) {
+    const lot = lots[key]
+    const frame = bridgeFrame(design(looks[lot.look], lot.custom), traditions[lot.look])
+    const beam = frame.block ?? material(1, frame.timber)
+    const upright = frame.block ?? material(2, frame.timber)
+    const rail = frame.block ?? beam.replace('_planks', '_fence')
     for (let u = 0; u < 8; u++)
       for (let v = 2; v <= 5; v++)
         for (const [x, z] of points(key, axis ? u : v, axis ? v : u)) {
           const y = floor * 6
-          put(x, y, z, v === 2 || v === 5 ? trim : oak)
+          put(x, y, z, v === 2 || v === 5 ? beam : oak)
           clear(x, y, z, 4)
           if (v === 2 || v === 5) {
-            if (u === 0 || u === 7) for (let h = 1; h <= 4; h++) put(x, y + h, z, log)
+            if (u === 0 || u === 7) for (let h = 1; h <= 4; h++) put(x, y + h, z, upright)
             else {
-              put(x, y + 1, z, 'spruce_fence')
+              put(x, y + 1, z, rail)
               if (u === 2 || u === 5) put(x, y + 4, z, lantern(true))
             }
-            put(x, y + 5, z, trim)
+            put(x, y + 5, z, beam)
           }
         }
   }
@@ -610,12 +616,12 @@ export function schematicVolume(world, base) {
     const x = k % width,
       z = Math.floor(k / width) % width,
       y = Math.floor(k / plane)
-    if (out[k] === 'spruce_fence') {
+    if (out[k].endsWith('_fence')) {
       const sides = vectors.map(([a, b], n) => {
         const v = at(x + a, y, z + b)
         return dirs[n] + '=' + !!(v && !/lantern|carpet|potted|flower|door/.test(v))
       })
-      out[k] = 'spruce_fence[' + sides.join(',') + ',waterlogged=false]'
+      out[k] += '[' + sides.join(',') + ',waterlogged=false]'
     }
     xmin = Math.min(xmin, x)
     xmax = Math.max(xmax, x)
